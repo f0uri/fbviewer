@@ -21,6 +21,7 @@
     <string name="bubble_desc">شغّل الفيديو فالمشغل</string>
     <string name="no_video">ما لقيتش فيديو فهاد الصفحة</string>
     <string name="fail_no_video">لم أجد أي فيديو في هذه الصفحة. جرّب تشغيله ثم اضغط الفقاعة مرة أخرى.</string>
+    <string name="fail_no_source">لم أجد رابط الفيديو في الصفحة ولا في الشبكة. إن كانت الصفحة تطلب شحن الرصيد فلا يوجد فيديو لتحميله أصلًا.</string>
     <string name="fail_played_no_request">الفيديو موجود وأرسلنا أمر التشغيل، لكن لم يصل أي طلب فيديو خلال 2.5 ثانية. أعد المحاولة.</string>
     <string name="fail_play_refused">الفيديو موجود لكن المتصفح رفض التشغيل التلقائي. اضغط الفيديو بيدك ثم اضغط الفقاعة.</string>
     <string name="auto_open">فتح المشغل تلقائيًا</string>

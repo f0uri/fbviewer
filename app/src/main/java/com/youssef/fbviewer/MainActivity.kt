@@ -91,6 +91,7 @@ private fun Root() {
     var ready by remember { mutableStateOf(false) }
     var anchor by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     var inReels by remember { mutableStateOf(false) }
+    var viewport by remember { mutableStateOf(androidx.compose.ui.geometry.Size.Zero) }
     var autoOpen by remember { mutableStateOf(prefsAutoOpen(context)) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var recent by remember { mutableStateOf(Recent.all(context)) }
@@ -131,26 +132,47 @@ private fun Root() {
             message = context.getString(R.string.no_video)
             return
         }
-        view.evaluateJavascript(Facebook.PLAY_JS) { raw ->
+        // The page's own payload first: a page that will not play still ships the address.
+        view.evaluateJavascript(Facebook.EXTRACT_JS) { raw ->
             val info = runCatching { org.json.JSONObject(Facebook.unquote(raw)) }.getOrNull()
-            val count = info?.optInt("n", 0) ?: 0
-            val asked = info?.optBoolean("played", false) ?: false
-            scope.launch {
-                var found: String? = null
-                var waited = 0
-                while (waited < 2500 && found == null) {
-                    delay(150)
-                    waited += 150
-                    found = Facebook.MediaTap.best()
+            val urls = info?.optJSONArray("urls")
+            val found = buildList {
+                if (urls != null) {
+                    for (i in 0 until urls.length()) {
+                        val value = urls.optString(i)
+                        if (value.startsWith("http")) add(value)
+                    }
                 }
-                val chosen = found
-                if (chosen != null) {
-                    play(chosen)
-                } else {
-                    message = when {
-                        count <= 0 -> context.getString(R.string.fail_no_video)
-                        asked -> context.getString(R.string.fail_played_no_request)
-                        else -> context.getString(R.string.fail_play_refused)
+            }
+            val chosen = found.firstOrNull { it.contains(".mp4", ignoreCase = true) }
+                ?: found.firstOrNull { Facebook.isStreamCandidate(it) }
+                ?: found.firstOrNull()
+            if (chosen != null) {
+                play(chosen)
+                return@evaluateJavascript
+            }
+            // Nothing in the source: start the video and give the page a moment to ask for media.
+            view.evaluateJavascript(Facebook.PLAY_JS) { playRaw ->
+                val playInfo = runCatching { org.json.JSONObject(Facebook.unquote(playRaw)) }.getOrNull()
+                val count = playInfo?.optInt("n", 0) ?: 0
+                val asked = playInfo?.optBoolean("played", false) ?: false
+                scope.launch {
+                    var late: String? = null
+                    var waited = 0
+                    while (waited < 2500 && late == null) {
+                        delay(150)
+                        waited += 150
+                        late = Facebook.MediaTap.best()
+                    }
+                    val arrived = late
+                    if (arrived != null) {
+                        play(arrived)
+                    } else {
+                        message = when {
+                            count <= 0 -> context.getString(R.string.fail_no_source)
+                            asked -> context.getString(R.string.fail_played_no_request)
+                            else -> context.getString(R.string.fail_play_refused)
+                        }
                     }
                 }
             }
@@ -187,6 +209,10 @@ private fun Root() {
                 web.value?.evaluateJavascript(Facebook.RECT_JS) { raw ->
                     val info = runCatching { org.json.JSONObject(Facebook.unquote(raw)) }.getOrNull()
                     val count = info?.optInt("n", 0) ?: 0
+                    viewport = androidx.compose.ui.geometry.Size(
+                        info?.optDouble("vw", 0.0)?.toFloat() ?: 0f,
+                        info?.optDouble("vh", 0.0)?.toFloat() ?: 0f
+                    )
                     anchor = if (count > 0) {
                         androidx.compose.ui.geometry.Rect(
                             info!!.optDouble("x", 0.0).toFloat(),
@@ -326,6 +352,8 @@ private fun Root() {
             val scale = web.value?.scale ?: 1f
             val spot = anchor
             val sizePx = with(density) { 56.dp.toPx() }
+            val viewW = viewport.width * scale
+            val viewH = viewport.height * scale
             if (spot != null && spot.width > 0f) {
                 val cx = spot.left * scale + spot.width * scale / 2f
                 val cy = spot.top * scale + spot.height * scale / 2f + statusBar
@@ -340,11 +368,24 @@ private fun Root() {
                     onClick = { handOff() }
                 )
             } else {
+                // No video element to measure (a page that refuses to play has none): sit on the
+                // middle of the visible area, where the reel's own play button is.
+                val cx = if (viewW > 0f) viewW / 2f else 0f
+                val cy = if (viewH > 0f) statusBar + viewH * 0.45f else 0f
                 Bubble(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .navigationBarsPadding()
-                        .padding(start = 20.dp, bottom = 96.dp),
+                    modifier = if (viewW > 0f) {
+                        Modifier
+                            .align(Alignment.TopStart)
+                            .graphicsLayer {
+                                translationX = cx - sizePx / 2f
+                                translationY = cy - sizePx / 2f
+                            }
+                    } else {
+                        Modifier
+                            .align(Alignment.BottomStart)
+                            .navigationBarsPadding()
+                            .padding(start = 20.dp, bottom = 96.dp)
+                    },
                     ready = ready,
                     onClick = { handOff() }
                 )

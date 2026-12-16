@@ -59,6 +59,49 @@ object Facebook {
         url.startsWith("http://", true) || url.startsWith("https://", true)
 
     /**
+     * The addresses the page itself carries in its source: the JSON the app's own scripts read.
+     * This is the first thing a tap tries, because a page that refuses to play (a carrier that
+     * blocks video, for instance) still ships the address in its payload.
+     */
+    val EXTRACT_JS: String = """
+        (function(){
+          var keys = ["browser_native_sd_url","browser_native_hd_url","playable_url",
+                      "playable_url_quality_hd","playable_url_sd","playable_url_dash",
+                      "sd_src_no_ratelimit","hd_src_no_ratelimit","sd_src","hd_src",
+                      "hls_playlist_url","video_hls_playlist_url","playlist_url","manifest_url"];
+          var found = [];
+          function scan(html){
+            if (!html) { return; }
+            for (var i = 0; i < keys.length; i++) {
+              var re = new RegExp('"' + keys[i] + '"\\s*:\\s*"([^"]+)"', 'g');
+              var m;
+              while ((m = re.exec(html)) !== null) {
+                var v = m[1]
+                  .replace(/\\\//g, '/')
+                  .replace(/\\u0025/g, '%')
+                  .replace(/\\u003D/g, '=')
+                  .replace(/\\u0026/g, '&')
+                  .replace(/\\u003F/g, '?')
+                  .replace(/&amp;amp;amp;/g, '&');
+                if (v.indexOf('http') === 0 && found.indexOf(v) === -1) { found.push(v); }
+              }
+            }
+          }
+          try { scan(document.documentElement.innerHTML); } catch (e) {}
+          try {
+            var ifr = document.querySelectorAll('iframe');
+            for (var j = 0; j < ifr.length; j++) {
+              try {
+                var d = ifr[j].contentDocument;
+                if (d) { scan(d.documentElement.innerHTML); }
+              } catch (e) {}
+            }
+          } catch (e) {}
+          return JSON.stringify({count: found.length, urls: found.slice(0, 8)});
+        })()
+    """.trimIndent()
+
+    /**
      * Where the video is on screen, in CSS pixels of the top document, frames folded in by their
      * own offset. This is what puts the bubble on the play triangle instead of in a corner.
      */
@@ -104,8 +147,11 @@ object Facebook {
             var a = r.w * r.h;
             if (a > area) { area = a; best = r; }
           }
-          if (!best) { return JSON.stringify({n: 0}); }
-          return JSON.stringify({n: rects.length, x: best.x, y: best.y, w: best.w, h: best.h});
+          if (!best) {
+            return JSON.stringify({n: 0, vw: vw, vh: vh});
+          }
+          return JSON.stringify({n: rects.length, x: best.x, y: best.y, w: best.w, h: best.h,
+                                 vw: vw, vh: vh});
         })()
     """.trimIndent()
 
