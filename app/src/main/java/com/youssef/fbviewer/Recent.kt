@@ -2,6 +2,7 @@ package com.youssef.fbviewer
 
 import android.content.Context
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
 /** One video that went through our player. */
@@ -30,7 +31,7 @@ object Recent {
         val kept = all(context).filterNot { it.url == item.url }
         val next = (listOf(item) + kept).take(MAX)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY, json.encodeToString(next))
+            .putString(KEY, json.encodeToString(ListSerializer(Watched.serializer()), next))
             .apply()
     }
 
