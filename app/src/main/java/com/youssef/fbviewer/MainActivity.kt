@@ -105,7 +105,9 @@ private fun Root() {
             return
         }
         view.evaluateJavascript(Facebook.PROBE_JS) { raw ->
-            val source = Facebook.unquote(raw)
+            val fromPage = Facebook.unquote(raw)
+            val source = if (fromPage.startsWith("http")) fromPage
+                else Facebook.StreamTap.last.orEmpty()
             if (source.isBlank() || !source.startsWith("http")) {
                 message = context.getString(R.string.no_video)
                 return@evaluateJavascript
@@ -360,6 +362,17 @@ private fun FacebookPage(
                 CookieManager.getInstance().setAcceptCookie(true)
                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                 webViewClient = object : WebViewClient() {
+                    override fun shouldInterceptRequest(
+                        view: WebView?,
+                        request: android.webkit.WebResourceRequest?
+                    ): android.webkit.WebResourceResponse? {
+                        val url = request?.url?.toString()
+                        if (url != null && Facebook.isStreamCandidate(url)) {
+                            Facebook.StreamTap.last = url
+                        }
+                        return null
+                    }
+
                     override fun onPageFinished(view: WebView?, url: String?) {
                         super.onPageFinished(view, url)
                         onPageChanged(url)

@@ -100,6 +100,28 @@ object Facebook {
         return "$scheme://z-m-video$tail$rest"
     }
 
+    /**
+     * The stream the page itself asked for, remembered as it passes by. When Facebook's own player
+     * uses a blob: source (Media Source Extensions), the element has no playable address of its own,
+     * and this is the only honest way to reach the same file: we read the address the page already
+     * requested, we never add a request of our own.
+     */
+    object StreamTap {
+        @Volatile
+        var last: String? = null
+    }
+
+    /** True for a plain mp4 stream on an fbcdn video host: the shape our player can take. */
+    fun isStreamCandidate(url: String): Boolean {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return false
+        val host = trimmed.substringAfter("://", "").substringBefore('/').lowercase()
+        if (!host.endsWith("fbcdn.net")) return false
+        if (!host.startsWith("video") && !host.startsWith("z-m-video")) return false
+        val path = trimmed.substringAfter("://", "").substringAfter('/', "").substringBefore('?')
+        return path.endsWith(".mp4", ignoreCase = true)
+    }
+
     /** True for the addresses this app is for: Facebook pages and the streams they serve. */
     fun isFacebook(url: String): Boolean {
         val host = url.trim().substringAfter("://", "").substringBefore('/').lowercase()
