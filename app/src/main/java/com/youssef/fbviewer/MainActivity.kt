@@ -70,14 +70,39 @@ private enum class Tab(val labelRes: Int, val icon: ImageVector) {
 
 class MainActivity : ComponentActivity() {
 
+    companion object {
+        /** A link handed to us by Facebook's share sheet, or opened from elsewhere. */
+        @Volatile
+        var incomingLink: String? = null
+    }
+
+    private fun readIncoming(intent: Intent?) {
+        if (intent == null) return
+        val text = when (intent.action) {
+            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
+            Intent.ACTION_VIEW -> intent.dataString
+            else -> null
+        }.orEmpty()
+        val match = Regex("https?://[^\\s]+").find(text)?.value
+        if (match != null && Facebook.isFacebook(match)) incomingLink = match
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        readIncoming(intent)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContent {
             FbTheme {
                 Root()
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        readIncoming(intent)
+        recreate()
     }
 }
 
@@ -100,6 +125,10 @@ private fun Root() {
     var showDiag by remember { mutableStateOf(false) }
     var lastStep by remember { mutableStateOf("—") }
     var expanded by remember { mutableStateOf(false) }
+    var overlayUrl by remember { mutableStateOf<String?>(null) }
+    var overlayFallback by remember { mutableStateOf("") }
+    var overlayTitle by remember { mutableStateOf("") }
+    var autoPlayPending by remember { mutableStateOf(false) }
     var autoOpen by remember { mutableStateOf(prefsAutoOpen(context)) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var recent by remember { mutableStateOf(Recent.all(context)) }
@@ -122,11 +151,21 @@ private fun Root() {
         val title = Facebook.titleOf(view?.title, page.ifBlank { chosen })
         Recent.add(context, Watched(url = chosen, title = title, at = System.currentTimeMillis()))
         recent = Recent.all(context)
-        val intent = Intent(context, PlayerActivity::class.java)
-            .putExtra(PlayerActivity.EXTRA_URL, Facebook.dataSaving(chosen) ?: chosen)
-            .putExtra(PlayerActivity.EXTRA_FALLBACK, chosen)
-            .putExtra(PlayerActivity.EXTRA_TITLE, title)
-        context.startActivity(intent)
+        overlayFallback = chosen
+        overlayTitle = title
+        overlayUrl = Facebook.dataSaving(chosen) ?: chosen
+        // The page keeps its state underneath: it is paused, never torn down.
+        view?.onPause()
+        view?.evaluateJavascript(
+            "(function(){var v=document.querySelectorAll('video');" +
+                "for(var i=0;i<v.length;i++){try{v[i].pause();}catch(e){}}})()"
+        ) { }
+        expanded = false
+    }
+
+    fun closeOverlay() {
+        overlayUrl = null
+        web.value?.onResume()
     }
 
     fun waitForRequestThenPlay(count: Int, asked: Boolean) {
@@ -158,47 +197,6 @@ private fun Root() {
                 playInfo?.optInt("n", 0) ?: 0,
                 playInfo?.optBoolean("played", false) ?: false
             )
-        }
-    }
-
-    fun currentLink(onLink: (String) -> Unit) {
-        val view = web.value
-        if (view == null) {
-            onLink(view?.url.orEmpty())
-            return
-        }
-        view.evaluateJavascript(Facebook.LINK_JS) { raw ->
-            val link = Facebook.unquote(raw)
-            onLink(if (link.startsWith("http")) link else view.url.orEmpty())
-        }
-    }
-
-    fun copyLink() {
-        currentLink { link ->
-            if (link.isBlank()) {
-                message = context.getString(R.string.fail_no_link)
-                return@currentLink
-            }
-            val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
-            clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("link", link))
-            message = context.getString(R.string.copied)
-            expanded = false
-            handOff()
-        }
-    }
-
-    fun shareLink() {
-        currentLink { link ->
-            if (link.isBlank()) {
-                message = context.getString(R.string.fail_no_link)
-                return@currentLink
-            }
-            val send = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, link)
-            }
-            context.startActivity(Intent.createChooser(send, context.getString(R.string.share)))
-            expanded = false
         }
     }
 
@@ -279,7 +277,52 @@ private fun Root() {
         }
     }
 
+    fun currentLink(onLink: (String) -> Unit) {
+        val view = web.value
+        if (view == null) {
+            onLink(view?.url.orEmpty())
+            return
+        }
+        view.evaluateJavascript(Facebook.LINK_JS) { raw ->
+            val link = Facebook.unquote(raw)
+            onLink(if (link.startsWith("http")) link else view.url.orEmpty())
+        }
+    }
+
+    fun copyLink() {
+        currentLink { link ->
+            if (link.isBlank()) {
+                message = context.getString(R.string.fail_no_link)
+                return@currentLink
+            }
+            val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+            clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("link", link))
+            message = context.getString(R.string.copied)
+            expanded = false
+            handOff()
+        }
+    }
+
+    fun shareLink() {
+        currentLink { link ->
+            if (link.isBlank()) {
+                message = context.getString(R.string.fail_no_link)
+                return@currentLink
+            }
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, link)
+            }
+            context.startActivity(Intent.createChooser(send, context.getString(R.string.share)))
+            expanded = false
+        }
+    }
+
     BackHandler(enabled = started) {
+        if (overlayUrl != null) {
+            closeOverlay()
+            return@BackHandler
+        }
         val view = web.value
         if (tab != Tab.HOME) {
             open(Tab.HOME)
@@ -351,6 +394,16 @@ private fun Root() {
         }
     }
 
+    LaunchedEffect(started) {
+        val link = MainActivity.incomingLink
+        if (started && link != null) {
+            MainActivity.incomingLink = null
+            started = true
+            pendingUrl.value = link
+            autoPlayPending = true
+        }
+    }
+
     LaunchedEffect(message) {
         if (message != null) {
             delay(2600)
@@ -380,9 +433,36 @@ private fun Root() {
             onReady = { view -> web.value = view; pendingUrl.value = null },
             onPageChanged = { url ->
                 if (url != null && url.contains("/login", ignoreCase = true)) signedIn = false
+                if (autoPlayPending) {
+                    autoPlayPending = false
+                    handOff()
+                }
             },
             onProblem = { text -> problem = text }
         )
+
+        overlayUrl?.let { stream ->
+            Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+                com.youssef.player.PlayerScreenContent(
+                    url = stream,
+                    fallback = overlayFallback,
+                    title = overlayTitle
+                )
+                Text(
+                    text = "إغلاق",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .statusBarsPadding()
+                        .padding(12.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .clickable { closeOverlay() }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                )
+            }
+        }
 
         if (tab == Tab.RECENT) {
             RecentScreen(
