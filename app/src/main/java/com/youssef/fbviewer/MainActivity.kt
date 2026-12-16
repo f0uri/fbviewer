@@ -106,20 +106,32 @@ private fun Root() {
             return
         }
         view.evaluateJavascript(Facebook.PROBE_JS) { raw ->
-            val fromPage = Facebook.unquote(raw)
-            val source = if (fromPage.startsWith("http")) fromPage
-                else Facebook.StreamTap.last.orEmpty()
-            if (source.isBlank() || !source.startsWith("http")) {
-                message = context.getString(R.string.no_video)
+            val payload = Facebook.unquote(raw)
+            val seen = runCatching { org.json.JSONObject(payload) }.getOrNull()
+            val count = seen?.optInt("n", -1) ?: -1
+            val kind = seen?.optString("kind").orEmpty()
+            val fromPage = seen?.optString("src").orEmpty()
+            val recorded = Facebook.StreamTap.last
+            val chosen = when {
+                fromPage.startsWith("http") -> fromPage
+                recorded != null -> recorded
+                else -> ""
+            }
+            if (chosen.isBlank()) {
+                message = when {
+                    count <= 0 -> context.getString(R.string.fail_no_video)
+                    kind == "blob" -> context.getString(R.string.fail_blob_only, count)
+                    else -> context.getString(R.string.fail_odd_source, count, kind)
+                }
                 return@evaluateJavascript
             }
             val page = view.url.orEmpty()
-            val title = Facebook.titleOf(view.title, page.ifBlank { source })
-            Recent.add(context, Watched(url = source, title = title, at = System.currentTimeMillis()))
+            val title = Facebook.titleOf(view.title, page.ifBlank { chosen })
+            Recent.add(context, Watched(url = chosen, title = title, at = System.currentTimeMillis()))
             recent = Recent.all(context)
             val intent = Intent(context, PlayerActivity::class.java)
-                .putExtra(PlayerActivity.EXTRA_URL, Facebook.dataSaving(source) ?: source)
-                .putExtra(PlayerActivity.EXTRA_FALLBACK, source)
+                .putExtra(PlayerActivity.EXTRA_URL, Facebook.dataSaving(chosen) ?: chosen)
+                .putExtra(PlayerActivity.EXTRA_FALLBACK, chosen)
                 .putExtra(PlayerActivity.EXTRA_TITLE, title)
             context.startActivity(intent)
         }
@@ -439,7 +451,9 @@ private fun FacebookPage(
                         request: android.webkit.WebResourceRequest?
                     ): android.webkit.WebResourceResponse? {
                         val url = request?.url?.toString()
-                        if (url != null && Facebook.isStreamCandidate(url)) {
+                        if (url != null && Facebook.isStreamCandidate(url) &&
+                            Facebook.isBetterStream(url, Facebook.StreamTap.last)
+                        ) {
                             Facebook.StreamTap.last = url
                         }
                         if (url != null && Facebook.isPhotoCandidate(url)) {

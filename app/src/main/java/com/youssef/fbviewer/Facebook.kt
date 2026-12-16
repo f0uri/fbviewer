@@ -59,21 +59,55 @@ object Facebook {
         url.startsWith("http://", true) || url.startsWith("https://", true)
 
     /**
-     * Ask the page for the video in front of him: the largest one on screen, by its current source.
-     * One DOM read, no network request, no credentials of ours.
+     * Ask the page for the video in front of him. It walks same-origin frames and shadow roots,
+     * collects every <video>, picks the largest by area, and answers with what it saw, not only
+     * with an address: a playing video whose source is a blob: has no address to hand over, and
+     * saying so is the difference between a fixable report and "no video".
      */
     val PROBE_JS: String = """
         (function(){
-          var vs = Array.prototype.slice.call(document.querySelectorAll('video'));
-          if (vs.length === 0) { return ''; }
-          vs.sort(function(a, b){
+          var found = [];
+          var frames = 0;
+          function walk(root, depth){
+            if (!root || depth > 3) { return; }
+            try {
+              var vids = root.querySelectorAll('video');
+              for (var i = 0; i < vids.length; i++) { found.push(vids[i]); }
+            } catch (e) {}
+            try {
+              var ifr = root.querySelectorAll('iframe');
+              for (var j = 0; j < ifr.length; j++) {
+                try {
+                  var doc = ifr[j].contentDocument;
+                  if (doc) { frames++; walk(doc, depth + 1); }
+                } catch (e) {}
+              }
+            } catch (e) {}
+            try {
+              var all = root.querySelectorAll('*');
+              for (var k = 0; k < all.length; k++) {
+                if (all[k].shadowRoot) { walk(all[k].shadowRoot, depth + 1); }
+              }
+            } catch (e) {}
+          }
+          walk(document, 0);
+          if (found.length === 0) {
+            return JSON.stringify({n: 0, frames: frames, src: '', kind: 'none'});
+          }
+          found.sort(function(a, b){
             var A = a.getBoundingClientRect(), B = b.getBoundingClientRect();
             return (B.width * B.height) - (A.width * A.height);
           });
-          var v = vs[0];
-          var src = v.currentSrc || v.src || '';
-          if (!src) { var s = v.querySelector('source'); if (s) { src = s.src || ''; } }
-          return src || '';
+          var best = found[0];
+          var src = best.currentSrc || best.src || '';
+          if (!src) {
+            var s = best.querySelector('source');
+            if (s) { src = s.src || ''; }
+          }
+          var kind = src.indexOf('blob:') === 0 ? 'blob' : (src.indexOf('http') === 0 ? 'http' : 'other');
+          var r = best.getBoundingClientRect();
+          return JSON.stringify({n: found.length, frames: frames, src: src, kind: kind,
+                                 w: Math.round(r.width), h: Math.round(r.height)});
         })()
     """.trimIndent()
 
@@ -228,15 +262,26 @@ object Facebook {
         return "$scheme://z-m-scontent$tail$rest"
     }
 
-    /** True for a plain mp4 stream on an fbcdn video host: the shape our player can take. */
+    /**
+     * A stream the page itself asked for: an fbcdn video host, any path under /v/. The player only
+     * takes what it can play, so an .mp4 is preferred, but a candidate is remembered either way.
+     */
     fun isStreamCandidate(url: String): Boolean {
         val trimmed = url.trim()
         if (trimmed.isEmpty()) return false
         val host = trimmed.substringAfter("://", "").substringBefore('/').lowercase()
-        if (!host.endsWith("fbcdn.net")) return false
+        if (!host.endsWith("fbcdn.net") && !host.endsWith("fbsbx.com")) return false
         if (!host.startsWith("video") && !host.startsWith("z-m-video")) return false
-        val path = trimmed.substringAfter("://", "").substringAfter('/', "").substringBefore('?')
-        return path.endsWith(".mp4", ignoreCase = true)
+        val rest = trimmed.substringAfter("://", "").substringAfter('/', "")
+        return rest.contains("/v/") || rest.contains(".mp4", ignoreCase = true)
+    }
+
+    /** True when this is the better of two candidates: an mp4 beats anything else. */
+    fun isBetterStream(candidate: String, current: String?): Boolean {
+        if (current == null) return true
+        val candidateMp4 = candidate.contains(".mp4", ignoreCase = true)
+        val currentMp4 = current.contains(".mp4", ignoreCase = true)
+        return candidateMp4 && !currentMp4
     }
 
     /** The addresses we try, in order, when a page comes back empty. */

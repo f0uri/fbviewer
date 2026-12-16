@@ -20,6 +20,9 @@
     <string name="tab_recent">آخر ما شفت</string>
     <string name="bubble_desc">شغّل الفيديو فالمشغل</string>
     <string name="no_video">ما لقيتش فيديو فهاد الصفحة</string>
+    <string name="fail_no_video">لم أجد أي فيديو في هذه الصفحة. جرّب تشغيله ثم اضغط الفقاعة مرة أخرى.</string>
+    <string name="fail_blob_only">يوجد فيديو (%1$d) لكنه يعمل ببلوب، ولم أتمكن من التقاط رابطه بعد. أعد المحاولة بعد ثانية من بدء التشغيل.</string>
+    <string name="fail_odd_source">يوجد فيديو (%1$d) لكن عنوانه غير صالح (%2$s).</string>
     <string name="recent_empty">ما زال ما شفت حتى فيديو</string>
     <string name="recent_empty_sub">كل فيديو كتحلو فمشغلنا كيتسجل هنا.</string>
     <string name="sign_out">تسجيل الخروج</string>

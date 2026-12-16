@@ -65,6 +65,21 @@ class FacebookParseTest {
     }
 
     @Test
+    fun aCandidateIsPreferredWhenItIsAnMp4() {
+        assertTrue(Facebook.isBetterStream("https://video.fbcdn.net/v/a.mp4", null))
+        assertTrue(Facebook.isBetterStream("https://video.fbcdn.net/v/a.mp4", "https://video.fbcdn.net/v/b.m4s"))
+        assertFalse(Facebook.isBetterStream("https://video.fbcdn.net/v/b.m4s", "https://video.fbcdn.net/v/a.mp4"))
+        assertFalse(Facebook.isBetterStream("https://video.fbcdn.net/v/b.mp4", "https://video.fbcdn.net/v/a.mp4"))
+    }
+
+    @Test
+    fun streamCandidatesCoverVideoPathsNotOnlyMp4() {
+        assertTrue(Facebook.isStreamCandidate("https://video.fbcdn.net/v/t42/a.m4s?bytestart=1"))
+        assertTrue(Facebook.isStreamCandidate("https://video-iad3-1.xx.fbcdn.net/v/t39/x.mp4"))
+        assertFalse(Facebook.isStreamCandidate("https://scontent.xx.fbcdn.net/v/t1/photo.jpg"))
+    }
+
+    @Test
     fun reelsAreRecognisedByTheirAddress() {
         assertTrue(Facebook.isReel("https://www.facebook.com/reel/123456"))
         assertTrue(Facebook.isReel("https://www.facebook.com/share/r/abc/"))
