@@ -21,6 +21,11 @@
     <string name="bubble_desc">شغّل الفيديو فالمشغل</string>
     <string name="no_video">ما لقيتش فيديو فهاد الصفحة</string>
     <string name="fail_no_video">لم أجد أي فيديو في هذه الصفحة. جرّب تشغيله ثم اضغط الفقاعة مرة أخرى.</string>
+    <string name="action_copy">نسخ</string>
+    <string name="action_share">مشاركة</string>
+    <string name="copied">تم نسخ الرابط</string>
+    <string name="share">مشاركة الرابط</string>
+    <string name="fail_no_link">لم أجد رابطًا لهذا الريل.</string>
     <string name="fail_no_id">لم أجد رقم الريل في الرابط، فما قدرت أطلب الصفحة. افتح الريل من جديد.</string>
     <string name="fail_nothing_parseable">طلبت صفحة الريل ولم أجد فيها أي رابط فيديو. غالبًا الصفحة محجوبة عند المشغّل.</string>
     <string name="fail_request_refused">طلب صفحة الريل ما نجحش. أعد المحاولة.</string>

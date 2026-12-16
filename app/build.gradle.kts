@@ -32,8 +32,8 @@ android {
         applicationId = "com.youssef.fbviewer"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 14
-        versionName = "1.3.0"
+        versionCode = 15
+        versionName = "1.4.0"
         resourceConfigurations += listOf("ar", "en")
     }
 

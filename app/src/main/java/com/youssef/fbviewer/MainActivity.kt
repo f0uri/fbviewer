@@ -99,6 +99,7 @@ private fun Root() {
     var xhrUrls by remember { mutableStateOf<List<String>>(emptyList()) }
     var showDiag by remember { mutableStateOf(false) }
     var lastStep by remember { mutableStateOf("—") }
+    var expanded by remember { mutableStateOf(false) }
     var autoOpen by remember { mutableStateOf(prefsAutoOpen(context)) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var recent by remember { mutableStateOf(Recent.all(context)) }
@@ -157,6 +158,47 @@ private fun Root() {
                 playInfo?.optInt("n", 0) ?: 0,
                 playInfo?.optBoolean("played", false) ?: false
             )
+        }
+    }
+
+    fun currentLink(onLink: (String) -> Unit) {
+        val view = web.value
+        if (view == null) {
+            onLink(view?.url.orEmpty())
+            return
+        }
+        view.evaluateJavascript(Facebook.LINK_JS) { raw ->
+            val link = Facebook.unquote(raw)
+            onLink(if (link.startsWith("http")) link else view.url.orEmpty())
+        }
+    }
+
+    fun copyLink() {
+        currentLink { link ->
+            if (link.isBlank()) {
+                message = context.getString(R.string.fail_no_link)
+                return@currentLink
+            }
+            val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+            clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("link", link))
+            message = context.getString(R.string.copied)
+            expanded = false
+            handOff()
+        }
+    }
+
+    fun shareLink() {
+        currentLink { link ->
+            if (link.isBlank()) {
+                message = context.getString(R.string.fail_no_link)
+                return@currentLink
+            }
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, link)
+            }
+            context.startActivity(Intent.createChooser(send, context.getString(R.string.share)))
+            expanded = false
         }
     }
 
@@ -479,8 +521,25 @@ private fun Root() {
                             .padding(start = 20.dp, bottom = 96.dp)
                     },
                     ready = ready,
-                    onClick = { handOff() }
+                    onClick = {
+                        val captured = Facebook.MediaTap.best()
+                        if (captured != null) play(captured) else expanded = !expanded
+                    },
+                    onLongClick = { showDiag = true }
                 )
+            }
+
+            if (expanded) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .navigationBarsPadding()
+                        .padding(start = 20.dp, bottom = 160.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ActionChip(text = context.getString(R.string.action_copy)) { copyLink() }
+                    ActionChip(text = context.getString(R.string.action_share)) { shareLink() }
+                }
             }
         }
 
@@ -962,6 +1021,20 @@ private fun RecentScreen(
             textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
     }
+}
+
+@Composable
+private fun ActionChip(text: String, onClick: () -> Unit) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surface)
+            .clickable { onClick() }
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+    )
 }
 
 @Composable

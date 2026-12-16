@@ -363,6 +363,34 @@ object Facebook {
         })()
     """.trimIndent()
 
+    /**
+     * The link of the reel in front of him, from the page itself: its canonical address, its
+     * og:url, or the share permalink the page carries.
+     */
+    val LINK_JS: String = """
+        (function(){
+          var url = '';
+          try {
+            var canonical = document.querySelector('link[rel="canonical"]');
+            if (canonical && canonical.href) { url = canonical.href; }
+          } catch (e) {}
+          if (!url) {
+            try {
+              var og = document.querySelector('meta[property="og:url"]');
+              if (og && og.content) { url = og.content; }
+            } catch (e) {}
+          }
+          if (!url) {
+            try {
+              var share = document.querySelector('a[href*="/share/"], a[href*="/reel/"]');
+              if (share && share.href) { url = share.href; }
+            } catch (e) {}
+          }
+          if (!url) { url = window.location.href; }
+          return url;
+        })()
+    """.trimIndent()
+
     /** What the hook has seen so far, for the bubble and for the diagnostics panel. */
     const val HOOK_STATE_JS = "JSON.stringify(window.__fbv || {})"
 
