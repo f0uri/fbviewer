@@ -21,6 +21,7 @@
     <string name="bubble_desc">شغّل الفيديو فالمشغل</string>
     <string name="no_video">ما لقيتش فيديو فهاد الصفحة</string>
     <string name="fail_no_video">لم أجد أي فيديو في هذه الصفحة. جرّب تشغيله ثم اضغط الفقاعة مرة أخرى.</string>
+    <string name="fail_no_network_or_dom">لم ألتقط أي عنوان في الشبكة ولا في الصفحة. شغّل الفيديو ثانية، ثم اضغط الفقاعة.</string>
     <string name="fail_blob_only">يوجد فيديو (%1$d) لكنه يعمل ببلوب، ولم أتمكن من التقاط رابطه بعد. أعد المحاولة بعد ثانية من بدء التشغيل.</string>
     <string name="fail_odd_source">يوجد فيديو (%1$d) لكن عنوانه غير صالح (%2$s).</string>
     <string name="recent_empty">ما زال ما شفت حتى فيديو</string>

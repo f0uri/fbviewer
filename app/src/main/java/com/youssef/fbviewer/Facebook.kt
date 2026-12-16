@@ -227,65 +227,51 @@ object Facebook {
     }
 
     /**
-     * The stream the page itself asked for, remembered as it passes by. When Facebook's own player
-     * uses a blob: source (Media Source Extensions), the element has no playable address of its own,
-     * and this is the only honest way to reach the same file: we read the address the page already
-     * requested, we never add a request of our own.
+     * The addresses the page itself asked for, remembered as they pass through the WebView.
+     *
+     * This is the first source, not the last: it works whichever frame the video lives in, and it
+     * is how a page that plays through a blob: still exposes the real address. Nothing here adds a
+     * request of ours; these are the page's own requests, observed.
      */
-    object StreamTap {
-        @Volatile
-        var last: String? = null
-    }
+    object MediaTap {
 
-    /**
-     * The carrier-friendly twin of a photo: scontent-* becomes z-m-scontent-*, path and query
-     * untouched. Null when the URL is not one of those photo hosts.
-     */
-    fun dataSavingPhoto(url: String): String? {
-        val trimmed = url.trim()
-        val schemeEnd = trimmed.indexOf("://")
-        if (schemeEnd <= 0) return null
-        val scheme = trimmed.substring(0, schemeEnd)
-        if (!scheme.equals("https", ignoreCase = true) && !scheme.equals("http", ignoreCase = true)) {
-            return null
+        private const val MAX = 12
+        private const val WINDOW_MS = 180_000L
+
+        private data class Entry(val url: String, val at: Long)
+
+        private val entries = ArrayDeque<Entry>()
+
+        @Synchronized
+        fun record(url: String) {
+            val now = System.currentTimeMillis()
+            while (entries.isNotEmpty() && now - entries.first().at > WINDOW_MS) {
+                entries.removeFirst()
+            }
+            entries.addLast(Entry(url, now))
+            while (entries.size > MAX) {
+                entries.removeFirst()
+            }
         }
-        val afterScheme = trimmed.substring(schemeEnd + 3)
-        val pathStart = afterScheme.indexOfAny(charArrayOf('/', '?', '#'))
-        val authority = if (pathStart >= 0) afterScheme.substring(0, pathStart) else afterScheme
-        val rest = if (pathStart >= 0) afterScheme.substring(pathStart) else ""
-        if (authority.contains('@') || authority.contains(':')) return null
-        val host = authority.lowercase()
-        if (!host.endsWith("fbcdn.net")) return null
-        if (!host.startsWith("scontent")) return null
-        val tail = host.substring("scontent".length)
-        if (tail.isNotEmpty() && tail[0] != '.' && tail[0] != '-') return null
-        return "$scheme://z-m-scontent$tail$rest"
-    }
 
-    /**
-     * A stream the page itself asked for: an fbcdn video host, any path under /v/. The player only
-     * takes what it can play, so an .mp4 is preferred, but a candidate is remembered either way.
-     */
-    fun isStreamCandidate(url: String): Boolean {
-        val trimmed = url.trim()
-        if (trimmed.isEmpty()) return false
-        val host = trimmed.substringAfter("://", "").substringBefore('/').lowercase()
-        if (!host.endsWith("fbcdn.net") && !host.endsWith("fbsbx.com")) return false
-        if (!host.startsWith("video") && !host.startsWith("z-m-video")) return false
-        val path = trimmed.substringAfter("://", "").substringAfter('/', "")
-        return path.startsWith("v/") || path.contains("/v/") || path.contains(".mp4", ignoreCase = true)
-    }
+        /** The address most worth handing to the player, or null when nothing was seen. */
+        @Synchronized
+        fun best(): String? {
+            val now = System.currentTimeMillis()
+            val live = entries.filter { now - it.at <= WINDOW_MS }
+            if (live.isEmpty()) return null
+            val whole = live.filter {
+                it.url.contains(".mp4", ignoreCase = true) &&
+                    !it.url.contains("bytestart=", ignoreCase = true)
+            }
+            return (whole.lastOrNull() ?: live.last()).url
+        }
 
-    /** True when this is the better of two candidates: an mp4 beats anything else. */
-    fun isBetterStream(candidate: String, current: String?): Boolean {
-        if (current == null) return true
-        val candidateMp4 = candidate.contains(".mp4", ignoreCase = true)
-        val currentMp4 = current.contains(".mp4", ignoreCase = true)
-        return candidateMp4 && !currentMp4
+        @Synchronized
+        fun clear() {
+            entries.clear()
+        }
     }
-
-    /** The addresses we try, in order, when a page comes back empty. */
-    val FALLBACK_URLS = listOf("https://m.facebook.com/", "https://www.facebook.com/")
 
     /** True for a photo on one of the scontent hosts: the shape the swap can help with. */
     fun isPhotoCandidate(url: String): Boolean {
