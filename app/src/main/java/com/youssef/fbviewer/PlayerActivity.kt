@@ -82,7 +82,7 @@ class PlayerActivity : ComponentActivity() {
                         .setConnectTimeoutMs(20_000)
                         .setReadTimeoutMs(20_000)
                         .setAllowCrossProtocolRedirects(true)
-                    val mediaSource = DefaultMediaSourceFactory(context, http)
+                    val mediaSource = DefaultMediaSourceFactory(http)
                     ExoPlayer.Builder(context, mediaSource).build().apply {
                         setMediaItem(MediaItem.fromUri(preferred))
                         prepare()
