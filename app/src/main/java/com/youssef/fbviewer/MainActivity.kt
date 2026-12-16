@@ -84,6 +84,7 @@ private fun Root() {
     var started by remember { mutableStateOf(false) }
     var tab by remember { mutableStateOf(Tab.HOME) }
     var message by remember { mutableStateOf<String?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
     var recent by remember { mutableStateOf(Recent.all(context)) }
     val web = remember { mutableStateOf<WebView?>(null) }
     val pendingUrl = remember { mutableStateOf<String?>(null) }
@@ -164,7 +165,8 @@ private fun Root() {
             onReady = { view -> web.value = view; pendingUrl.value = null },
             onPageChanged = { url ->
                 if (url != null && url.contains("/login", ignoreCase = true)) signedIn = false
-            }
+            },
+            onProblem = { text -> problem = text }
         )
 
         if (tab == Tab.RECENT) {
@@ -183,6 +185,54 @@ private fun Root() {
                     started = false
                 }
             )
+        }
+
+        problem?.let { text ->
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(12.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(14.dp)
+            ) {
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(8.dp))
+                Row {
+                    Text(
+                        text = "إعادة المحاولة",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Accent,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable {
+                                problem = null
+                                web.value?.let { view ->
+                                    view.settings.userAgentString = null
+                                    view.loadUrl(Facebook.HOME_URL)
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                    Text(
+                        text = "m.facebook.com",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Accent,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable {
+                                problem = null
+                                web.value?.loadUrl("https://m.facebook.com/")
+                            }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
         }
 
         message?.let { text ->
@@ -348,7 +398,8 @@ private fun FacebookPage(
     modifier: Modifier,
     startUrl: String,
     onReady: (WebView) -> Unit,
-    onPageChanged: (String?) -> Unit
+    onPageChanged: (String?) -> Unit,
+    onProblem: (String) -> Unit
 ) {
     AndroidView(
         modifier = modifier,
@@ -359,6 +410,12 @@ private fun FacebookPage(
                 settings.mediaPlaybackRequiresUserGesture = false
                 settings.userAgentString = Facebook.USER_AGENT
                 settings.loadsImagesAutomatically = true
+                settings.databaseEnabled = true
+                settings.useWideViewPort = true
+                settings.loadWithOverviewMode = true
+                settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                settings.javaScriptCanOpenWindowsAutomatically = true
+                android.util.Log.i("fbviewer", "load $startUrl ua=${settings.userAgentString}")
                 CookieManager.getInstance().setAcceptCookie(true)
                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                 webViewClient = object : WebViewClient() {
@@ -378,7 +435,59 @@ private fun FacebookPage(
 
                     override fun onPageFinished(view: WebView?, url: String?) {
                         super.onPageFinished(view, url)
+                        android.util.Log.i("fbviewer", "finished $url title=${view?.title}")
                         onPageChanged(url)
+                        view?.evaluateJavascript(
+                            "(document.body ? document.body.innerText.trim().length : 0)"
+                        ) { count ->
+                            val text = count?.trim('"')?.toIntOrNull() ?: -1
+                            if (text in 0..40) {
+                                onProblem(
+                                    "الصفحة خرجات خاوية.\n" +
+                                        "الرابط: ${url ?: "-"}\n" +
+                                        "العنوان: ${view?.title ?: "-"}\n" +
+                                        "نص الصفحة: $text حرف"
+                                )
+                            }
+                        }
+                    }
+
+                    override fun onReceivedError(
+                        view: WebView?,
+                        request: android.webkit.WebResourceRequest?,
+                        error: android.webkit.WebResourceError?
+                    ) {
+                        if (request?.isForMainFrame == true) {
+                            android.util.Log.e(
+                                "fbviewer",
+                                "error ${request.url} ${error?.errorCode} ${error?.description}"
+                            )
+                            onProblem(
+                                "ما تحملاتش الصفحة.\n" +
+                                    "الرابط: ${request.url}\n" +
+                                    "الكود: ${error?.errorCode}\n" +
+                                    "الوصف: ${error?.description}"
+                            )
+                        }
+                    }
+
+                    override fun onReceivedHttpError(
+                        view: WebView?,
+                        request: android.webkit.WebResourceRequest?,
+                        errorResponse: android.webkit.WebResourceResponse?
+                    ) {
+                        if (request?.isForMainFrame == true) {
+                            android.util.Log.e(
+                                "fbviewer",
+                                "http ${errorResponse?.statusCode} ${request.url}"
+                            )
+                            onProblem(
+                                "فيسبوك رجع خطأ.\n" +
+                                    "الرابط: ${request.url}\n" +
+                                    "الحالة: HTTP ${errorResponse?.statusCode}\n" +
+                                    "السبب: ${errorResponse?.reasonPhrase ?: "-"}"
+                            )
+                        }
                     }
                 }
                 loadUrl(startUrl)

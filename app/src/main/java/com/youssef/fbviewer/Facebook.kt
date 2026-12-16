@@ -8,9 +8,9 @@ package com.youssef.fbviewer
  */
 object Facebook {
 
-    const val LOGIN_URL = "https://web.facebook.com/login.php"
-    const val HOME_URL = "https://web.facebook.com/"
-    const val REELS_URL = "https://web.facebook.com/reels/"
+    const val LOGIN_URL = "https://www.facebook.com/login.php"
+    const val HOME_URL = "https://www.facebook.com/"
+    const val REELS_URL = "https://www.facebook.com/reels/"
 
     /**
      * A plain mobile Chrome user agent, without the "; wv" marker WebView puts in. Facebook serves
@@ -146,6 +146,9 @@ object Facebook {
         val path = trimmed.substringAfter("://", "").substringAfter('/', "").substringBefore('?')
         return path.endsWith(".mp4", ignoreCase = true)
     }
+
+    /** The addresses we try, in order, when a page comes back empty. */
+    val FALLBACK_URLS = listOf("https://m.facebook.com/", "https://www.facebook.com/")
 
     /** True for a photo on one of the scontent hosts: the shape the swap can help with. */
     fun isPhotoCandidate(url: String): Boolean {
