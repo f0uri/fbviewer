@@ -22,7 +22,41 @@ object Facebook {
             "Version/4.0 Chrome/88.0.4324.93 Mobile Safari/537.36 " +
             "[FBAN/EMA;FBLC/ar_AR;FB_WAB/368.0.0.5.95]"
 
+    /**
+     * What the WebView itself presents. Not the Facebook app agent: with that, Facebook answers as
+     * Facebook Lite and hands back a fbblite:// deep link the WebView cannot load. A plain Chrome
+     * mobile agent, with no "wv" token and no [FBAN] segment, gets the ordinary mobile web.
+     */
+    const val WEBVIEW_USER_AGENT =
+        "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) " +
+            "Chrome/120.0.0.0 Mobile Safari/537.36"
+
     const val REFERER = "https://www.facebook.com/"
+
+    /**
+     * Facebook's deep links come as fbblite://litewebview/?uri=<encoded>. When the encoded target
+     * is an http(s) address, that is the page to load; anything else is dropped silently.
+     */
+    fun recoverFromDeepLink(url: String): String? {
+        val query = url.substringAfter('?', "")
+        if (query.isEmpty()) return null
+        for (pair in query.split('&')) {
+            if (pair.substringBefore('=').equals("uri", ignoreCase = true)) {
+                val raw = pair.substringAfter('=', "")
+                if (raw.isEmpty()) continue
+                val decoded = runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }
+                    .getOrElse { raw }
+                if (decoded.startsWith("http://", true) || decoded.startsWith("https://", true)) {
+                    return decoded
+                }
+            }
+        }
+        return null
+    }
+
+    /** True for the schemes the WebView may load itself. */
+    fun isWebScheme(url: String): Boolean =
+        url.startsWith("http://", true) || url.startsWith("https://", true)
 
     /**
      * Ask the page for the video in front of him: the largest one on screen, by its current source.

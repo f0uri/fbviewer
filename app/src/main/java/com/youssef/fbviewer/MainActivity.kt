@@ -408,7 +408,7 @@ private fun FacebookPage(
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.mediaPlaybackRequiresUserGesture = false
-                settings.userAgentString = Facebook.USER_AGENT
+                settings.userAgentString = Facebook.WEBVIEW_USER_AGENT
                 settings.loadsImagesAutomatically = true
                 settings.databaseEnabled = true
                 settings.useWideViewPort = true
@@ -421,6 +421,19 @@ private fun FacebookPage(
                 CookieManager.getInstance().setAcceptCookie(true)
                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                 webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView?,
+                        request: android.webkit.WebResourceRequest?
+                    ): Boolean {
+                        val url = request?.url?.toString().orEmpty()
+                        if (Facebook.isWebScheme(url)) return false
+                        val recovered = Facebook.recoverFromDeepLink(url)
+                        if (recovered != null) {
+                            view?.loadUrl(recovered)
+                        }
+                        return true
+                    }
+
                     override fun shouldInterceptRequest(
                         view: WebView?,
                         request: android.webkit.WebResourceRequest?

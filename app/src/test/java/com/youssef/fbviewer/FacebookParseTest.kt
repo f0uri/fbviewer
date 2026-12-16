@@ -2,6 +2,7 @@ package com.youssef.fbviewer
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -38,6 +39,29 @@ class FacebookParseTest {
     @Test
     fun parseStreamsReturnsNothingForAPageWithNoMedia() {
         assertTrue(Facebook.parseStreams("<html><body>nothing</body></html>").isEmpty())
+    }
+
+    @Test
+    fun aLiteDeepLinkIsTurnedBackIntoItsPage() {
+        val deep = "fbblite://litewebview/?uri=https%3A%2F%2Fwww.facebook.com%2Flogin.php%3Fnext%3Dx"
+        assertEquals("https://www.facebook.com/login.php?next=x", Facebook.recoverFromDeepLink(deep))
+        assertEquals("https://www.facebook.com/", Facebook.recoverFromDeepLink("fbblite://x/?uri=https://www.facebook.com/"))
+    }
+
+    @Test
+    fun aDeepLinkWithoutAPageIsDropped() {
+        assertNull(Facebook.recoverFromDeepLink("intent://scan/#Intent;scheme=zxing;end"))
+        assertNull(Facebook.recoverFromDeepLink("fbblite://litewebview/?uri=snaptu%3A%2F%2Fvideo"))
+        assertNull(Facebook.recoverFromDeepLink("tel:+212600000000"))
+        assertNull(Facebook.recoverFromDeepLink(""))
+    }
+
+    @Test
+    fun onlyWebSchemesLoadInTheWebView() {
+        assertTrue(Facebook.isWebScheme("https://www.facebook.com/"))
+        assertTrue(Facebook.isWebScheme("http://m.facebook.com/"))
+        assertFalse(Facebook.isWebScheme("fbblite://litewebview/?uri=https://x"))
+        assertFalse(Facebook.isWebScheme("market://details?id=com.facebook.katana"))
     }
 
     @Test
