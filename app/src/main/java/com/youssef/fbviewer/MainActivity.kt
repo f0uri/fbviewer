@@ -1,0 +1,564 @@
+package com.youssef.fbviewer
+
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.os.Bundle
+import android.webkit.CookieManager
+import android.webkit.WebStorage
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import kotlinx.coroutines.delay
+
+/** The three tabs. The first two are pages; the third is our own list. */
+private enum class Tab(val labelRes: Int, val icon: ImageVector) {
+    HOME(R.string.tab_home, Icons.Filled.Home),
+    REELS(R.string.tab_reels, Icons.Filled.Movie),
+    RECENT(R.string.tab_recent, Icons.Filled.History)
+}
+
+class MainActivity : ComponentActivity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        setContent {
+            FbTheme {
+                Root()
+            }
+        }
+    }
+}
+
+@Composable
+private fun Root() {
+    val context = LocalContext.current
+    var signedIn by remember { mutableStateOf(hasFacebookCookie()) }
+    var started by remember { mutableStateOf(false) }
+    var tab by remember { mutableStateOf(Tab.HOME) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var recent by remember { mutableStateOf(Recent.all(context)) }
+    val web = remember { mutableStateOf<WebView?>(null) }
+    val pendingUrl = remember { mutableStateOf<String?>(null) }
+
+    fun open(target: Tab) {
+        tab = target
+        val view = web.value ?: return
+        when (target) {
+            Tab.HOME -> view.loadUrl(Facebook.HOME_URL)
+            Tab.REELS -> view.loadUrl(Facebook.REELS_URL)
+            Tab.RECENT -> Unit
+        }
+    }
+
+    fun handOff() {
+        val view = web.value
+        if (view == null) {
+            message = context.getString(R.string.no_video)
+            return
+        }
+        view.evaluateJavascript(Facebook.PROBE_JS) { raw ->
+            val source = Facebook.unquote(raw)
+            if (source.isBlank() || !source.startsWith("http")) {
+                message = context.getString(R.string.no_video)
+                return@evaluateJavascript
+            }
+            val page = view.url.orEmpty()
+            val title = Facebook.titleOf(view.title, page.ifBlank { source })
+            Recent.add(context, Watched(url = source, title = title, at = System.currentTimeMillis()))
+            recent = Recent.all(context)
+            val intent = Intent(context, PlayerActivity::class.java)
+                .putExtra(PlayerActivity.EXTRA_URL, Facebook.dataSaving(source) ?: source)
+                .putExtra(PlayerActivity.EXTRA_FALLBACK, source)
+                .putExtra(PlayerActivity.EXTRA_TITLE, title)
+            context.startActivity(intent)
+        }
+    }
+
+    BackHandler(enabled = started) {
+        val view = web.value
+        if (tab != Tab.HOME) {
+            open(Tab.HOME)
+        } else if (view != null && view.canGoBack()) {
+            view.goBack()
+        } else {
+            started = false
+        }
+    }
+
+    LaunchedEffect(message) {
+        if (message != null) {
+            delay(2600)
+            message = null
+        }
+    }
+
+    if (!started) {
+        LoginScreen(
+            onLogin = {
+                signedIn = true
+                started = true
+                pendingUrl.value = Facebook.LOGIN_URL
+            },
+            onAnonymous = {
+                started = true
+                pendingUrl.value = Facebook.HOME_URL
+            }
+        )
+        return
+    }
+
+    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        FacebookPage(
+            modifier = Modifier.fillMaxSize().statusBarsPadding(),
+            startUrl = pendingUrl.value ?: Facebook.HOME_URL,
+            onReady = { view -> web.value = view; pendingUrl.value = null },
+            onPageChanged = { url ->
+                if (url != null && url.contains("/login", ignoreCase = true)) signedIn = false
+            }
+        )
+
+        if (tab == Tab.RECENT) {
+            RecentScreen(
+                items = recent,
+                onPlay = { item ->
+                    val intent = Intent(context, PlayerActivity::class.java)
+                        .putExtra(PlayerActivity.EXTRA_URL, Facebook.dataSaving(item.url) ?: item.url)
+                        .putExtra(PlayerActivity.EXTRA_FALLBACK, item.url)
+                        .putExtra(PlayerActivity.EXTRA_TITLE, item.title)
+                    context.startActivity(intent)
+                },
+                onSignOut = {
+                    signOut()
+                    signedIn = false
+                    started = false
+                }
+            )
+        }
+
+        message?.let { text ->
+            Text(
+                text = text,
+                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 108.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+            )
+        }
+
+        if (tab != Tab.RECENT) {
+            Bubble(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .navigationBarsPadding()
+                    .padding(start = 20.dp, bottom = 96.dp),
+                onClick = { handOff() }
+            )
+        }
+
+        BottomBar(
+            current = tab,
+            onSelect = { open(it) },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 20.dp)
+        )
+    }
+}
+
+@Composable
+private fun LoginScreen(onLogin: () -> Unit, onAnonymous: () -> Unit) {
+    val context = LocalContext.current
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+    ) {
+        Spacer(Modifier.height(24.dp))
+        Text(
+            text = context.getString(R.string.app_name),
+            style = MaterialTheme.typography.displayLarge,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = context.getString(R.string.login_sub),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+        )
+        Spacer(Modifier.height(20.dp))
+        Text(
+            text = context.getString(R.string.login_cta),
+            style = MaterialTheme.typography.labelLarge,
+            color = Color.White,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(58.dp)
+                .clip(CircleShape)
+                .background(Accent)
+                .clickable { onLogin() }
+                .padding(top = 17.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text = context.getString(R.string.login_anonymous),
+            style = MaterialTheme.typography.labelMedium,
+            color = Accent,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(CircleShape)
+                .clickable { onAnonymous() }
+                .padding(vertical = 12.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
+        Spacer(Modifier.height(22.dp))
+        Text(
+            text = context.getString(R.string.privacy_head),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+            modifier = Modifier.padding(start = 16.dp, bottom = 8.dp)
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(MaterialTheme.colorScheme.surface)
+        ) {
+            PrivacyRow(R.string.privacy_session, R.string.privacy_session_value, first = true)
+            PrivacyRow(R.string.privacy_password, R.string.privacy_password_value)
+            PrivacyRow(R.string.privacy_links, R.string.privacy_links_value)
+            PrivacyRow(R.string.privacy_data, R.string.privacy_data_value)
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text = context.getString(R.string.login_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+        Spacer(Modifier.height(40.dp))
+        Text(
+            text = context.getString(
+                R.string.version_line,
+                BuildConfig.VERSION_NAME,
+                BuildConfig.VERSION_CODE
+            ),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.4f),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun PrivacyRow(label: Int, value: Int, first: Boolean = false) {
+    val context = LocalContext.current
+    Column {
+        if (!first) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp)
+                    .height(0.5.dp)
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 15.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = context.getString(label),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = context.getString(value),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+            )
+        }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun FacebookPage(
+    modifier: Modifier,
+    startUrl: String,
+    onReady: (WebView) -> Unit,
+    onPageChanged: (String?) -> Unit
+) {
+    AndroidView(
+        modifier = modifier,
+        factory = { context ->
+            WebView(context).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.mediaPlaybackRequiresUserGesture = false
+                settings.userAgentString = Facebook.USER_AGENT
+                settings.loadsImagesAutomatically = true
+                CookieManager.getInstance().setAcceptCookie(true)
+                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        super.onPageFinished(view, url)
+                        onPageChanged(url)
+                    }
+                }
+                loadUrl(startUrl)
+                onReady(this)
+            }
+        }
+    )
+}
+
+@Composable
+private fun Bubble(modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier = modifier
+            .size(56.dp)
+            .shadow(10.dp, CircleShape)
+            .clip(CircleShape)
+            .background(Accent)
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.Filled.PlayArrow,
+            contentDescription = stringRes(R.string.bubble_desc),
+            tint = Color.White,
+            modifier = Modifier.size(28.dp)
+        )
+    }
+}
+
+@Composable
+private fun BottomBar(current: Tab, onSelect: (Tab) -> Unit, modifier: Modifier) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(62.dp)
+            .shadow(10.dp, CircleShape)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.45f))
+            .padding(5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Tab.entries.forEach { entry ->
+            val selected = entry == current
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxSize()
+                    .clip(CircleShape)
+                    .background(
+                        if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                        else Color.Transparent
+                    )
+                    .clickable { onSelect(entry) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = entry.icon,
+                    contentDescription = stringRes(entry.labelRes),
+                    tint = if (selected) Accent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    modifier = Modifier.size(24.dp)
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = stringRes(entry.labelRes),
+                    color = if (selected) Accent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    fontSize = 11.sp,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                    fontFamily = PlexArabic
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentScreen(
+    items: List<Watched>,
+    onPlay: (Watched) -> Unit,
+    onSignOut: () -> Unit
+) {
+    val context = LocalContext.current
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+    ) {
+        Spacer(Modifier.height(20.dp))
+        Text(
+            text = context.getString(R.string.tab_recent),
+            style = MaterialTheme.typography.displayLarge,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Spacer(Modifier.height(16.dp))
+        if (items.isEmpty()) {
+            Text(
+                text = context.getString(R.string.recent_empty),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = context.getString(R.string.recent_empty_sub),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+            )
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+            ) {
+                items.forEachIndexed { index, item ->
+                    Column {
+                        if (index > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp)
+                                    .height(0.5.dp)
+                                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onPlay(item) }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = item.url.substringAfter("://").take(48),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Icon(
+                                imageVector = Icons.Filled.PlayArrow,
+                                contentDescription = null,
+                                tint = Accent,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+        Text(
+            text = context.getString(R.string.sign_out),
+            style = MaterialTheme.typography.labelMedium,
+            color = Accent,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(CircleShape)
+                .clickable { onSignOut() }
+                .padding(vertical = 14.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
+        Text(
+            text = context.getString(R.string.sign_out_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 120.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun stringRes(id: Int): String = LocalContext.current.getString(id)
+
+private fun hasFacebookCookie(): Boolean {
+    val cookie = CookieManager.getInstance().getCookie("https://m.facebook.com")
+    return !cookie.isNullOrBlank()
+}
+
+private fun signOut() {
+    val cookies = CookieManager.getInstance()
+    cookies.removeAllCookies(null)
+    cookies.flush()
+    WebStorage.getInstance().deleteAllData()
+}

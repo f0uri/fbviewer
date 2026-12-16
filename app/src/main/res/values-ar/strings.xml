@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">فيسبوك</string>
+    <string name="login_sub">سجّل الدخول مرة واحدة، وابقَ تتفرج في الريلز والفيديوهات بدون نسخ أي رابط.</string>
+    <string name="login_cta">تسجيل الدخول بفيسبوك</string>
+    <string name="login_anonymous">متابعة بدون تسجيل الدخول</string>
+    <string name="privacy_head">الخصوصية</string>
+    <string name="privacy_session">الجلسة</string>
+    <string name="privacy_session_value">محفوظة في التطبيق</string>
+    <string name="privacy_password">كلمة المرور</string>
+    <string name="privacy_password_value">لا تمر عبر التطبيق</string>
+    <string name="privacy_links">جلب الروابط</string>
+    <string name="privacy_links_value">بدون كوكيز حسابك</string>
+    <string name="privacy_data">توفير البيانات</string>
+    <string name="privacy_data_value">حسب باقة المشغّل</string>
+    <string name="login_note">تفتح صفحة فيسبوك الرسمية داخل التطبيق، بتصميم فيسبوك نفسه. الخروج يمسح الجلسة من الجهاز.</string>
+    <string name="version_line">الإصدار %1$s (%2$d)</string>
+    <string name="tab_home">الرئيسية</string>
+    <string name="tab_reels">الريلز</string>
+    <string name="tab_recent">آخر ما شفت</string>
+    <string name="bubble_desc">شغّل الفيديو فالمشغل</string>
+    <string name="no_video">ما لقيتش فيديو فهاد الصفحة</string>
+    <string name="recent_empty">ما زال ما شفت حتى فيديو</string>
+    <string name="recent_empty_sub">كل فيديو كتحلو فمشغلنا كيتسجل هنا.</string>
+    <string name="sign_out">تسجيل الخروج</string>
+    <string name="sign_out_note">يمسح جلسة فيسبوك من الجهاز.</string>
+    <string name="data_note">توفير البيانات كيخدم غير إلا كانت باقة المشغّل كتحسب فيسبوك مجانًا. عند ناس آخرين الفيديو كيتحسب عادي.</string>
+    <string name="play_error">ما قدرتش نشغل هاد الفيديو. غادي نبقيه ففيسبوك.</string>
+    <string name="webview_back">رجوع</string>
+</resources>
