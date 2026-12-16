@@ -129,6 +129,7 @@ private fun Root() {
     var overlayFallback by remember { mutableStateOf("") }
     var overlayTitle by remember { mutableStateOf("") }
     var autoPlayPending by remember { mutableStateOf(false) }
+    var lastShareAt by remember { mutableStateOf(0L) }
     var autoOpen by remember { mutableStateOf(prefsAutoOpen(context)) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var recent by remember { mutableStateOf(Recent.all(context)) }
@@ -361,6 +362,11 @@ private fun Root() {
                                 if (value.startsWith("http")) add(value)
                             }
                         }
+                    }
+                    val shareAt = state.optLong("shareAt", 0L)
+                    if (shareAt > 0L && shareAt != lastShareAt) {
+                        lastShareAt = shareAt
+                        handOff()
                     }
                     val statuses = state.optJSONArray("statuses")
                     if (statuses != null) {

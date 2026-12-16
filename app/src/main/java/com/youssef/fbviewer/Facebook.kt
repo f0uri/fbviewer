@@ -301,7 +301,7 @@ object Facebook {
     val HOOK_JS: String = """
         (function(){
           if (window.__fbv) { return 'already'; }
-          var state = {count: 0, hits: 0, urls: [], statuses: []};
+          var state = {count: 0, hits: 0, urls: [], statuses: [], shareAt: 0};
           window.__fbv = state;
           var keys = ["browser_native_sd_url","browser_native_hd_url","playable_url",
                       "playable_url_quality_hd","playable_url_sd","playable_url_dash",
@@ -330,6 +330,27 @@ object Facebook {
               state.urls = found.concat(state.urls).slice(0, 6);
             }
           }
+          // His share tap is the trigger: catch it here, so the app plays what he is looking at
+          // without him choosing anything from a sheet. Matched by label and role, never by class.
+          function looksLikeShare(el){
+            for (var depth = 0; el && depth < 6; depth++, el = el.parentElement) {
+              try {
+                var label = el.getAttribute && (el.getAttribute('aria-label') || '');
+                var role = el.getAttribute && (el.getAttribute('role') || '');
+                var href = el.getAttribute && (el.getAttribute('href') || '');
+                if (label && /share|مشاركة|إرسال/i.test(label)) { return true; }
+                if (href && href.indexOf('/share/') >= 0) { return true; }
+                if (role === 'button' && /share|مشاركة/i.test(el.textContent || '')) { return true; }
+              } catch (e) {}
+            }
+            return false;
+          }
+          document.addEventListener('click', function(event){
+            try {
+              if (looksLikeShare(event.target)) { state.shareAt = Date.now(); }
+            } catch (e) {}
+          }, true);
+
           var XO = XMLHttpRequest.prototype.open, XS = XMLHttpRequest.prototype.send;
           XMLHttpRequest.prototype.open = function(){
             try { this.__fbvUrl = arguments[1]; } catch (e) {}
