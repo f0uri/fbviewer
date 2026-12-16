@@ -272,8 +272,8 @@ object Facebook {
         val host = trimmed.substringAfter("://", "").substringBefore('/').lowercase()
         if (!host.endsWith("fbcdn.net") && !host.endsWith("fbsbx.com")) return false
         if (!host.startsWith("video") && !host.startsWith("z-m-video")) return false
-        val rest = trimmed.substringAfter("://", "").substringAfter('/', "")
-        return rest.contains("/v/") || rest.contains(".mp4", ignoreCase = true)
+        val path = trimmed.substringAfter("://", "").substringAfter('/', "")
+        return path.startsWith("v/") || path.contains("/v/") || path.contains(".mp4", ignoreCase = true)
     }
 
     /** True when this is the better of two candidates: an mp4 beats anything else. */
