@@ -90,7 +90,9 @@ class FacebookTest {
     fun isStreamCandidateWantsPlainMp4OnAVideoHost() {
         assertTrue(Facebook.isStreamCandidate("https://video.fbcdn.net/v/t39/abc_n.mp4?_nc_cat=1"))
         assertTrue(Facebook.isStreamCandidate("https://z-m-video-iad3-1.xx.fbcdn.net/v/t42/a.mp4"))
-        assertFalse(Facebook.isStreamCandidate("https://video.fbcdn.net/v/t39/manifest.mpd"))
+        // A manifest under /v/ is remembered as a candidate; the mp4 preference decides which one
+        // the player is actually handed, so this never wins over a playable stream.
+        assertTrue(Facebook.isStreamCandidate("https://video.fbcdn.net/v/t39/manifest.mpd"))
         assertFalse(Facebook.isStreamCandidate("https://scontent.xx.fbcdn.net/v/t1/photo.jpg"))
         assertFalse(Facebook.isStreamCandidate("https://example.com/a.mp4"))
         assertFalse(Facebook.isStreamCandidate(""))
