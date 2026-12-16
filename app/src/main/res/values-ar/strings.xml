@@ -24,7 +24,7 @@
     <string name="recent_empty_sub">كل فيديو كتحلو فمشغلنا كيتسجل هنا.</string>
     <string name="sign_out">تسجيل الخروج</string>
     <string name="sign_out_note">يمسح جلسة فيسبوك من الجهاز.</string>
-    <string name="data_note">توفير البيانات كيخدم غير إلا كانت باقة المشغّل كتحسب فيسبوك مجانًا. عند ناس آخرين الفيديو كيتحسب عادي.</string>
+    <string name="data_note">توفير البيانات كيخدم غير إلا كانت باقة المشغّل كتحسب فيسبوك مجانًا. حتى مشغّل ما كينشر واش كيسمح بهاد الروابط، وحنا كنحاولوها وكنرجعو للعادي إلا ما خدمتش.</string>
     <string name="play_error">ما قدرتش نشغل هاد الفيديو. غادي نبقيه ففيسبوك.</string>
     <string name="webview_back">رجوع</string>
 </resources>

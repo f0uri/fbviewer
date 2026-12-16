@@ -8,9 +8,9 @@ package com.youssef.fbviewer
  */
 object Facebook {
 
-    const val LOGIN_URL = "https://m.facebook.com/login.php"
-    const val HOME_URL = "https://m.facebook.com/"
-    const val REELS_URL = "https://m.facebook.com/reels/"
+    const val LOGIN_URL = "https://web.facebook.com/login.php"
+    const val HOME_URL = "https://web.facebook.com/"
+    const val REELS_URL = "https://web.facebook.com/reels/"
 
     /**
      * A plain mobile Chrome user agent, without the "; wv" marker WebView puts in. Facebook serves
@@ -111,6 +111,31 @@ object Facebook {
         var last: String? = null
     }
 
+    /**
+     * The carrier-friendly twin of a photo: scontent-* becomes z-m-scontent-*, path and query
+     * untouched. Null when the URL is not one of those photo hosts.
+     */
+    fun dataSavingPhoto(url: String): String? {
+        val trimmed = url.trim()
+        val schemeEnd = trimmed.indexOf("://")
+        if (schemeEnd <= 0) return null
+        val scheme = trimmed.substring(0, schemeEnd)
+        if (!scheme.equals("https", ignoreCase = true) && !scheme.equals("http", ignoreCase = true)) {
+            return null
+        }
+        val afterScheme = trimmed.substring(schemeEnd + 3)
+        val pathStart = afterScheme.indexOfAny(charArrayOf('/', '?', '#'))
+        val authority = if (pathStart >= 0) afterScheme.substring(0, pathStart) else afterScheme
+        val rest = if (pathStart >= 0) afterScheme.substring(pathStart) else ""
+        if (authority.contains('@') || authority.contains(':')) return null
+        val host = authority.lowercase()
+        if (!host.endsWith("fbcdn.net")) return null
+        if (!host.startsWith("scontent")) return null
+        val tail = host.substring("scontent".length)
+        if (tail.isNotEmpty() && tail[0] != '.' && tail[0] != '-') return null
+        return "$scheme://z-m-scontent$tail$rest"
+    }
+
     /** True for a plain mp4 stream on an fbcdn video host: the shape our player can take. */
     fun isStreamCandidate(url: String): Boolean {
         val trimmed = url.trim()
@@ -120,6 +145,13 @@ object Facebook {
         if (!host.startsWith("video") && !host.startsWith("z-m-video")) return false
         val path = trimmed.substringAfter("://", "").substringAfter('/', "").substringBefore('?')
         return path.endsWith(".mp4", ignoreCase = true)
+    }
+
+    /** True for a photo on one of the scontent hosts: the shape the swap can help with. */
+    fun isPhotoCandidate(url: String): Boolean {
+        val host = url.trim().substringAfter("://", "").substringBefore('/').lowercase()
+        if (!host.endsWith("fbcdn.net")) return false
+        return host.startsWith("scontent")
     }
 
     /** True for the addresses this app is for: Facebook pages and the streams they serve. */

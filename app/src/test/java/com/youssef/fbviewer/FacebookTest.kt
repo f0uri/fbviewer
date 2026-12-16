@@ -65,6 +65,28 @@ class FacebookTest {
     }
 
     @Test
+    fun dataSavingPhotoMovesScontentToTheBundledHost() {
+        assertEquals(
+            "https://z-m-scontent-iad3-1.xx.fbcdn.net/v/t39/photo.jpg?_nc_cat=1",
+            Facebook.dataSavingPhoto("https://scontent-iad3-1.xx.fbcdn.net/v/t39/photo.jpg?_nc_cat=1")
+        )
+        assertEquals(
+            "https://z-m-scontent.xx.fbcdn.net/v/t1/a.png",
+            Facebook.dataSavingPhoto("https://scontent.xx.fbcdn.net/v/t1/a.png")
+        )
+        assertNull(Facebook.dataSavingPhoto("https://video.fbcdn.net/v/t39/a.mp4"))
+        assertNull(Facebook.dataSavingPhoto("https://example.com/scontent.xx.fbcdn.net/a.jpg"))
+        assertNull(Facebook.dataSavingPhoto(""))
+    }
+
+    @Test
+    fun isPhotoCandidateIsOnlyTheScontentHosts() {
+        assertTrue(Facebook.isPhotoCandidate("https://scontent-iad3-1.xx.fbcdn.net/v/t39/a.jpg"))
+        assertFalse(Facebook.isPhotoCandidate("https://video.fbcdn.net/v/t39/a.mp4"))
+        assertFalse(Facebook.isPhotoCandidate("https://m.facebook.com/"))
+    }
+
+    @Test
     fun isStreamCandidateWantsPlainMp4OnAVideoHost() {
         assertTrue(Facebook.isStreamCandidate("https://video.fbcdn.net/v/t39/abc_n.mp4?_nc_cat=1"))
         assertTrue(Facebook.isStreamCandidate("https://z-m-video-iad3-1.xx.fbcdn.net/v/t42/a.mp4"))

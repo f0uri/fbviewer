@@ -370,6 +370,9 @@ private fun FacebookPage(
                         if (url != null && Facebook.isStreamCandidate(url)) {
                             Facebook.StreamTap.last = url
                         }
+                        if (url != null && Facebook.isPhotoCandidate(url)) {
+                            Photos.intercept(url)?.let { return it }
+                        }
                         return null
                     }
 
