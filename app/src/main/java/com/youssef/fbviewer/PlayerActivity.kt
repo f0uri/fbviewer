@@ -33,6 +33,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
@@ -81,7 +82,8 @@ class PlayerActivity : ComponentActivity() {
                         .setConnectTimeoutMs(20_000)
                         .setReadTimeoutMs(20_000)
                         .setAllowCrossProtocolRedirects(true)
-                    ExoPlayer.Builder(context, http).build().apply {
+                    val mediaSource = DefaultMediaSourceFactory(context, http)
+                    ExoPlayer.Builder(context, mediaSource).build().apply {
                         setMediaItem(MediaItem.fromUri(preferred))
                         prepare()
                         playWhenReady = true
