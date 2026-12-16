@@ -116,6 +116,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
 
     implementation(libs.media3.exoplayer)
+    implementation(libs.media3.datasource)
     implementation(libs.media3.exoplayer.hls)
     implementation(libs.media3.ui)
 
