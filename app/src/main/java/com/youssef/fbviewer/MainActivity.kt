@@ -12,6 +12,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -92,6 +93,12 @@ private fun Root() {
     var anchor by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     var inReels by remember { mutableStateOf(false) }
     var viewport by remember { mutableStateOf(androidx.compose.ui.geometry.Size.Zero) }
+    var xhrCount by remember { mutableStateOf(0) }
+    var xhrHits by remember { mutableStateOf(0) }
+    var xhrStatuses by remember { mutableStateOf("") }
+    var xhrUrls by remember { mutableStateOf<List<String>>(emptyList()) }
+    var showDiag by remember { mutableStateOf(false) }
+    var lastStep by remember { mutableStateOf("—") }
     var autoOpen by remember { mutableStateOf(prefsAutoOpen(context)) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var recent by remember { mutableStateOf(Recent.all(context)) }
@@ -156,6 +163,7 @@ private fun Root() {
     fun handOff() {
         val captured = Facebook.MediaTap.best()
         if (captured != null) {
+            lastStep = "شبكة"
             play(captured)
             return
         }
@@ -164,7 +172,15 @@ private fun Root() {
             message = context.getString(R.string.no_video)
             return
         }
-        // 1) the page as it stands: its own payload often carries the address
+        // 1) what the page's own XHR/fetch answers carried
+        val fromHook = xhrUrls.firstOrNull { it.contains(".mp4", ignoreCase = true) }
+            ?: xhrUrls.firstOrNull()
+        if (fromHook != null) {
+            lastStep = "XHR"
+            play(fromHook)
+            return
+        }
+        // 2) the page as it stands: its own payload often carries the address
         view.evaluateJavascript(Facebook.EXTRACT_JS) { raw ->
             val info = runCatching { org.json.JSONObject(Facebook.unquote(raw)) }.getOrNull()
             val array = info?.optJSONArray("urls")
@@ -180,10 +196,11 @@ private fun Root() {
                 ?: found.firstOrNull { Facebook.isStreamCandidate(it) }
                 ?: found.firstOrNull()
             if (fromPage != null) {
+                lastStep = "HTML"
                 play(fromPage)
                 return@evaluateJavascript
             }
-            // 2) ask for the reel page itself, in the page's own session
+            // 3) ask for the reel page itself, in the page's own session
             val id = Facebook.reelId(view.url.orEmpty())
             if (id == null) {
                 startAndWait(view)
@@ -206,8 +223,10 @@ private fun Root() {
                 val picked = urls.firstOrNull { it.contains(".mp4", ignoreCase = true) }
                     ?: urls.firstOrNull()
                 if (picked != null) {
+                    lastStep = "طلب الصفحة"
                     play(picked)
                 } else {
+                    lastStep = "فشل: $step"
                     message = if (step == "nothing_parseable") {
                         context.getString(R.string.fail_nothing_parseable)
                     } else {
@@ -243,6 +262,28 @@ private fun Root() {
             if (!inReels) {
                 anchor = null
                 ready = false
+            }
+            web.value?.evaluateJavascript(Facebook.HOOK_STATE_JS) { raw ->
+                val state = runCatching { org.json.JSONObject(Facebook.unquote(raw)) }.getOrNull()
+                if (state != null) {
+                    xhrCount = state.optInt("count", xhrCount)
+                    xhrHits = state.optInt("hits", xhrHits)
+                    val urls = state.optJSONArray("urls")
+                    if (urls != null) {
+                        xhrUrls = buildList {
+                            for (i in 0 until urls.length()) {
+                                val value = urls.optString(i)
+                                if (value.startsWith("http")) add(value)
+                            }
+                        }
+                    }
+                    val statuses = state.optJSONArray("statuses")
+                    if (statuses != null) {
+                        xhrStatuses = buildList {
+                            for (i in 0 until statuses.length()) add(statuses.optString(i))
+                        }.joinToString(", ")
+                    }
+                }
             }
             if (inReels) {
                 web.value?.evaluateJavascript(Facebook.RECT_JS) { raw ->
@@ -367,6 +408,18 @@ private fun Root() {
                     )
                 }
             }
+        }
+
+        if (showDiag) {
+            DiagnosticsDialog(
+                pageUrl = web.value?.url.orEmpty(),
+                reel = Facebook.reelId(web.value?.url.orEmpty()) ?: "—",
+                responses = xhrCount,
+                withVideo = xhrHits,
+                statuses = xhrStatuses.ifBlank { "—" },
+                step = lastStep,
+                onDismiss = { showDiag = false }
+            )
         }
 
         message?.let { text ->
@@ -619,8 +672,14 @@ private fun FacebookPage(
                         return null
                     }
 
+                    override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                        super.onPageStarted(view, url, favicon)
+                        view?.evaluateJavascript(Facebook.HOOK_JS) { }
+                    }
+
                     override fun onPageFinished(view: WebView?, url: String?) {
                         super.onPageFinished(view, url)
+                        view?.evaluateJavascript(Facebook.HOOK_JS) { }
                         android.util.Log.i("fbviewer", "finished $url title=${view?.title}")
                         onPageChanged(url)
                         view?.evaluateJavascript(
@@ -684,14 +743,21 @@ private fun FacebookPage(
 }
 
 @Composable
-private fun Bubble(modifier: Modifier, ready: Boolean, onClick: () -> Unit) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun Bubble(
+    modifier: Modifier,
+    ready: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit = {}
+) {
     Box(
         modifier = modifier
             .size(56.dp)
             .shadow(10.dp, CircleShape)
             .clip(CircleShape)
             .background(Accent)
-            .clickable { onClick() },
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -895,6 +961,53 @@ private fun RecentScreen(
             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
             modifier = Modifier.fillMaxWidth().padding(bottom = 120.dp),
             textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun DiagnosticsDialog(
+    pageUrl: String,
+    reel: String,
+    responses: Int,
+    withVideo: Int,
+    statuses: String,
+    step: String,
+    onDismiss: () -> Unit
+) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) {
+                Text(text = "حسنًا", color = Accent)
+            }
+        },
+        title = { Text(text = "التشخيص", style = MaterialTheme.typography.titleMedium) },
+        text = {
+            Column {
+                DiagLine("الرابط", pageUrl.take(70))
+                DiagLine("رقم الريل", reel)
+                DiagLine("ردود XHR/fetch", responses.toString())
+                DiagLine("فيها رابط فيديو", withVideo.toString())
+                DiagLine("آخر الأكواد", statuses)
+                DiagLine("آخر خطوة", step)
+            }
+        }
+    )
+}
+
+@Composable
+private fun DiagLine(label: String, value: String) {
+    Column(modifier = Modifier.padding(bottom = 6.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface
         )
     }
 }

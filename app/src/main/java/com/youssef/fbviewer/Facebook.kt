@@ -292,6 +292,81 @@ object Facebook {
     """.trimIndent()
 
     /**
+     * Wraps XMLHttpRequest and fetch at page start, so the responses the page itself receives are
+     * read as they arrive. Facebook's own GraphQL answers carry the video address in plain text,
+     * and they arrive while he scrolls, whether or not his carrier lets the video play.
+     *
+     * It writes into window.__fbv; the app reads that object, so no bridge into the page exists.
+     */
+    val HOOK_JS: String = """
+        (function(){
+          if (window.__fbv) { return 'already'; }
+          var state = {count: 0, hits: 0, urls: [], statuses: []};
+          window.__fbv = state;
+          var keys = ["browser_native_sd_url","browser_native_hd_url","playable_url",
+                      "playable_url_quality_hd","playable_url_sd","playable_url_dash",
+                      "sd_src_no_ratelimit","hd_src_no_ratelimit","sd_src","hd_src",
+                      "hls_playlist_url","video_hls_playlist_url","playlist_url","manifest_url"];
+          function scan(text){
+            if (!text || text.length < 40) { return; }
+            state.count++;
+            var found = [];
+            for (var i = 0; i < keys.length; i++) {
+              var re = new RegExp('"' + keys[i] + '"\\s*:\\s*"([^"]+)"', 'g');
+              var m;
+              while ((m = re.exec(text)) !== null) {
+                var v = m[1]
+                  .replace(/\\\//g, '/')
+                  .replace(/\\u0025/g, '%')
+                  .replace(/\\u003D/g, '=')
+                  .replace(/\\u0026/g, '&')
+                  .replace(/\\u003F/g, '?')
+                  .replace(/&amp;amp;amp;/g, '&');
+                if (v.indexOf('http') === 0 && found.indexOf(v) === -1) { found.push(v); }
+              }
+            }
+            if (found.length > 0) {
+              state.hits++;
+              state.urls = found.concat(state.urls).slice(0, 6);
+            }
+          }
+          var XO = XMLHttpRequest.prototype.open, XS = XMLHttpRequest.prototype.send;
+          XMLHttpRequest.prototype.open = function(){
+            try { this.__fbvUrl = arguments[1]; } catch (e) {}
+            return XO.apply(this, arguments);
+          };
+          XMLHttpRequest.prototype.send = function(){
+            var self = this;
+            this.addEventListener('load', function(){
+              try {
+                state.statuses = [self.status].concat(state.statuses).slice(0, 3);
+                var type = self.responseType;
+                if (type === '' || type === 'text') { scan(self.responseText); }
+                else if (type === 'json' && self.response) { scan(JSON.stringify(self.response)); }
+              } catch (e) {}
+            });
+            return XS.apply(this, arguments);
+          };
+          var originalFetch = window.fetch;
+          if (originalFetch) {
+            window.fetch = function(){
+              return originalFetch.apply(this, arguments).then(function(response){
+                try {
+                  state.statuses = [response.status].concat(state.statuses).slice(0, 3);
+                  response.clone().text().then(scan).catch(function(){});
+                } catch (e) {}
+                return response;
+              });
+            };
+          }
+          return 'hooked';
+        })()
+    """.trimIndent()
+
+    /** What the hook has seen so far, for the bubble and for the diagnostics panel. */
+    const val HOOK_STATE_JS = "JSON.stringify(window.__fbv || {})"
+
+    /**
      * Ask the page for the video in front of him. It walks same-origin frames and shadow roots,
      * collects every <video>, picks the largest by area, and answers with what it saw, not only
      * with an address: a playing video whose source is a blob: has no address to hand over, and
