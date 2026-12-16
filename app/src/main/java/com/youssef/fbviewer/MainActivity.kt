@@ -124,7 +124,7 @@ private fun Root() {
     var xhrUrls by remember { mutableStateOf<List<String>>(emptyList()) }
     var showDiag by remember { mutableStateOf(false) }
     var lastStep by remember { mutableStateOf("—") }
-    var expanded by remember { mutableStateOf(false) }
+    var layerOn by remember { mutableStateOf(false) }
     var overlayUrl by remember { mutableStateOf<String?>(null) }
     var overlayFallback by remember { mutableStateOf("") }
     var overlayTitle by remember { mutableStateOf("") }
@@ -161,7 +161,6 @@ private fun Root() {
             "(function(){var v=document.querySelectorAll('video');" +
                 "for(var i=0;i<v.length;i++){try{v[i].pause();}catch(e){}}})()"
         ) { }
-        expanded = false
     }
 
     fun closeOverlay() {
@@ -299,7 +298,7 @@ private fun Root() {
             val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
             clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("link", link))
             message = context.getString(R.string.copied)
-            expanded = false
+            layerOn = true
             handOff()
         }
     }
@@ -315,7 +314,6 @@ private fun Root() {
                 putExtra(Intent.EXTRA_TEXT, link)
             }
             context.startActivity(Intent.createChooser(send, context.getString(R.string.share)))
-            expanded = false
         }
     }
 
@@ -547,6 +545,8 @@ private fun Root() {
                 withVideo = xhrHits,
                 statuses = xhrStatuses.ifBlank { "—" },
                 step = lastStep,
+                onCopy = { showDiag = false; copyLink() },
+                onShare = { showDiag = false; shareLink() },
                 onDismiss = { showDiag = false }
             )
         }
@@ -609,155 +609,13 @@ private fun Root() {
                     },
                     ready = ready,
                     onClick = {
-                        val captured = Facebook.MediaTap.best()
-                        if (captured != null) play(captured) else expanded = !expanded
+                        layerOn = !layerOn
+                        if (!layerOn) closeOverlay()
                     },
                     onLongClick = { showDiag = true }
                 )
             }
 
-            if (expanded) {
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .navigationBarsPadding()
-                        .padding(start = 20.dp, bottom = 160.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ActionChip(text = context.getString(R.string.action_copy)) { copyLink() }
-                    ActionChip(text = context.getString(R.string.action_share)) { shareLink() }
-                }
-            }
-        }
-
-        BottomBar(
-            current = tab,
-            onSelect = { open(it) },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 20.dp)
-        )
-    }
-}
-
-@Composable
-private fun LoginScreen(onLogin: () -> Unit, onAnonymous: () -> Unit) {
-    val context = LocalContext.current
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
-    ) {
-        Spacer(Modifier.height(24.dp))
-        Text(
-            text = context.getString(R.string.app_name),
-            style = MaterialTheme.typography.displayLarge,
-            color = MaterialTheme.colorScheme.onBackground
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = context.getString(R.string.login_sub),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
-        )
-        Spacer(Modifier.height(20.dp))
-        Text(
-            text = context.getString(R.string.login_cta),
-            style = MaterialTheme.typography.labelLarge,
-            color = Color.White,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(58.dp)
-                .clip(CircleShape)
-                .background(Accent)
-                .clickable { onLogin() }
-                .padding(top = 17.dp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-        )
-        Spacer(Modifier.height(14.dp))
-        Text(
-            text = context.getString(R.string.login_anonymous),
-            style = MaterialTheme.typography.labelMedium,
-            color = Accent,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(CircleShape)
-                .clickable { onAnonymous() }
-                .padding(vertical = 12.dp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-        )
-        Spacer(Modifier.height(22.dp))
-        Text(
-            text = context.getString(R.string.privacy_head),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
-            modifier = Modifier.padding(start = 16.dp, bottom = 8.dp)
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(MaterialTheme.colorScheme.surface)
-        ) {
-            PrivacyRow(R.string.privacy_session, R.string.privacy_session_value, first = true)
-            PrivacyRow(R.string.privacy_password, R.string.privacy_password_value)
-            PrivacyRow(R.string.privacy_links, R.string.privacy_links_value)
-            PrivacyRow(R.string.privacy_data, R.string.privacy_data_value)
-        }
-        Spacer(Modifier.height(12.dp))
-        Text(
-            text = context.getString(R.string.login_note),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
-        Spacer(Modifier.height(40.dp))
-        Text(
-            text = context.getString(
-                R.string.version_line,
-                BuildConfig.VERSION_NAME,
-                BuildConfig.VERSION_CODE
-            ),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.4f),
-            modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-        )
-    }
-}
-
-@Composable
-private fun PrivacyRow(label: Int, value: Int, first: Boolean = false) {
-    val context = LocalContext.current
-    Column {
-        if (!first) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp)
-                    .height(0.5.dp)
-                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 15.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = context.getString(label),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = context.getString(value),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-            )
         }
     }
 }
@@ -1132,13 +990,23 @@ private fun DiagnosticsDialog(
     withVideo: Int,
     statuses: String,
     step: String,
+    onCopy: () -> Unit,
+    onShare: () -> Unit,
     onDismiss: () -> Unit
 ) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
-            androidx.compose.material3.TextButton(onClick = onDismiss) {
-                Text(text = "حسنًا", color = Accent)
+            Row {
+                androidx.compose.material3.TextButton(onClick = onCopy) {
+                    Text(text = "نسخ", color = Accent)
+                }
+                androidx.compose.material3.TextButton(onClick = onShare) {
+                    Text(text = "مشاركة", color = Accent)
+                }
+                androidx.compose.material3.TextButton(onClick = onDismiss) {
+                    Text(text = "حسنًا", color = Accent)
+                }
             }
         },
         title = { Text(text = "التشخيص", style = MaterialTheme.typography.titleMedium) },
