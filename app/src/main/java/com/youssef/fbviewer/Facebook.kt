@@ -31,7 +31,95 @@ object Facebook {
         "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) " +
             "Chrome/120.0.0.0 Mobile Safari/537.36"
 
+    /**
+     * The Facebook Lite identity. Facebook serves its lite pages to this rather than the heavy
+     * mobile web with the "Open app" banner, which is both lighter to load and smaller to parse.
+     */
+    const val LITE_USER_AGENT =
+        "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) " +
+            "Version/4.0 Chrome/88.0.4324.93 Mobile Safari/537.36 " +
+            "[FBAN/FBLite;FBAV/368.0.0.5.95;FBBV/356000000;FBDM/{density=2.0,width=720,height=1440};" +
+            "FBLC/ar_AR;FBMF/samsung;FBBD/samsung;FBPN/com.facebook.lite;FBDV/SM-A536B;FBSV/13;" +
+            "FBOP/1;FBCA/armeabi-v7a:armeabi;]"
+
     const val REFERER = "https://www.facebook.com/"
+
+    /** The id of the reel or video in an address, or null when the address carries none. */
+    fun reelId(url: String): String? {
+        val path = url.substringAfter("://", "").substringBefore('?').substringBefore('#')
+        val segments = path.split('/').filter { it.isNotBlank() }
+        for (i in segments.indices) {
+            val segment = segments[i]
+            if ((segment == "reel" || segment == "reels" || segment == "videos") &&
+                i + 1 < segments.size && segments[i + 1].all { it.isDigit() }
+            ) {
+                return segments[i + 1]
+            }
+        }
+        val query = url.substringAfter('?', "")
+        for (pair in query.split('&')) {
+            val name = pair.substringBefore('=')
+            val value = pair.substringAfter('=', "")
+            if ((name == "v" || name == "video_id") && value.all { it.isDigit() } && value.isNotEmpty()) {
+                return value
+            }
+        }
+        return null
+    }
+
+    /**
+     * Ask the page itself for the reel, in the page's own session, and read the address out of the
+     * answer. The browser sends its own cookies here; the app never reads or holds them.
+     *
+     * It answers with the step it reached, so a failure says which step failed.
+     */
+    fun fetchJs(id: String): String = """
+        (async function(){
+          var keys = ["browser_native_sd_url","browser_native_hd_url","playable_url",
+                      "playable_url_quality_hd","playable_url_sd","playable_url_dash",
+                      "sd_src_no_ratelimit","hd_src_no_ratelimit","sd_src","hd_src",
+                      "hls_playlist_url","video_hls_playlist_url","playlist_url","manifest_url"];
+          function scan(html){
+            var out = [];
+            if (!html) { return out; }
+            for (var i = 0; i < keys.length; i++) {
+              var re = new RegExp('"' + keys[i] + '"\s*:\s*"([^"]+)"', 'g');
+              var m;
+              while ((m = re.exec(html)) !== null) {
+                var v = m[1]
+                  .replace(/\\//g, '/')
+                  .replace(/\u0025/g, '%')
+                  .replace(/\u003D/g, '=')
+                  .replace(/\u0026/g, '&')
+                  .replace(/\u003F/g, '?')
+                  .replace(/&amp;amp;amp;/g, '&');
+                if (v.indexOf('http') === 0 && out.indexOf(v) === -1) { out.push(v); }
+              }
+            }
+            return out;
+          }
+          var id = '$id';
+          var base = window.location.origin;
+          var tries = [base + '/reel/' + id, base + '/reels/' + id];
+          var statuses = [];
+          for (var t = 0; t < tries.length; t++) {
+            try {
+              var response = await fetch(tries[t], {credentials: 'include', headers: {'Accept': 'text/html'}});
+              statuses.push(response.status);
+              if (response.ok) {
+                var html = await response.text();
+                var found = scan(html);
+                if (found.length > 0) {
+                  return JSON.stringify({step: 'ok', urls: found.slice(0, 6), statuses: statuses});
+                }
+              }
+            } catch (e) {
+              statuses.push('error');
+            }
+          }
+          return JSON.stringify({step: 'nothing_parseable', urls: [], statuses: statuses});
+        })()
+    """.trimIndent()
 
     /**
      * Facebook's deep links come as fbblite://litewebview/?uri=<encoded>. When the encoded target

@@ -80,6 +80,16 @@ class FacebookParseTest {
     }
 
     @Test
+    fun theReelIdIsReadFromEveryAddressShape() {
+        assertEquals("123456", Facebook.reelId("https://www.facebook.com/reel/123456"))
+        assertEquals("123456", Facebook.reelId("https://m.facebook.com/reels/123456/?ref=x"))
+        assertEquals("123456", Facebook.reelId("https://www.facebook.com/videos/123456"))
+        assertEquals("98765", Facebook.reelId("https://www.facebook.com/watch/?v=98765"))
+        assertNull(Facebook.reelId("https://www.facebook.com/"))
+        assertNull(Facebook.reelId("https://www.facebook.com/reel/abc"))
+    }
+
+    @Test
     fun reelsAreRecognisedByTheirAddress() {
         assertTrue(Facebook.isReel("https://www.facebook.com/reel/123456"))
         assertTrue(Facebook.isReel("https://www.facebook.com/share/r/abc/"))

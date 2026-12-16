@@ -121,6 +121,38 @@ private fun Root() {
         context.startActivity(intent)
     }
 
+    fun waitForRequestThenPlay(count: Int, asked: Boolean) {
+        scope.launch {
+            var late: String? = null
+            var waited = 0
+            while (waited < 2500 && late == null) {
+                delay(150)
+                waited += 150
+                late = Facebook.MediaTap.best()
+            }
+            val arrived = late
+            if (arrived != null) {
+                play(arrived)
+            } else {
+                message = when {
+                    count <= 0 -> context.getString(R.string.fail_no_source)
+                    asked -> context.getString(R.string.fail_played_no_request)
+                    else -> context.getString(R.string.fail_play_refused)
+                }
+            }
+        }
+    }
+
+    fun startAndWait(view: WebView) {
+        view.evaluateJavascript(Facebook.PLAY_JS) { playRaw ->
+            val playInfo = runCatching { org.json.JSONObject(Facebook.unquote(playRaw)) }.getOrNull()
+            waitForRequestThenPlay(
+                playInfo?.optInt("n", 0) ?: 0,
+                playInfo?.optBoolean("played", false) ?: false
+            )
+        }
+    }
+
     fun handOff() {
         val captured = Facebook.MediaTap.best()
         if (captured != null) {
@@ -132,47 +164,54 @@ private fun Root() {
             message = context.getString(R.string.no_video)
             return
         }
-        // The page's own payload first: a page that will not play still ships the address.
+        // 1) the page as it stands: its own payload often carries the address
         view.evaluateJavascript(Facebook.EXTRACT_JS) { raw ->
             val info = runCatching { org.json.JSONObject(Facebook.unquote(raw)) }.getOrNull()
-            val urls = info?.optJSONArray("urls")
+            val array = info?.optJSONArray("urls")
             val found = buildList {
-                if (urls != null) {
-                    for (i in 0 until urls.length()) {
-                        val value = urls.optString(i)
+                if (array != null) {
+                    for (i in 0 until array.length()) {
+                        val value = array.optString(i)
                         if (value.startsWith("http")) add(value)
                     }
                 }
             }
-            val chosen = found.firstOrNull { it.contains(".mp4", ignoreCase = true) }
+            val fromPage = found.firstOrNull { it.contains(".mp4", ignoreCase = true) }
                 ?: found.firstOrNull { Facebook.isStreamCandidate(it) }
                 ?: found.firstOrNull()
-            if (chosen != null) {
-                play(chosen)
+            if (fromPage != null) {
+                play(fromPage)
                 return@evaluateJavascript
             }
-            // Nothing in the source: start the video and give the page a moment to ask for media.
-            view.evaluateJavascript(Facebook.PLAY_JS) { playRaw ->
-                val playInfo = runCatching { org.json.JSONObject(Facebook.unquote(playRaw)) }.getOrNull()
-                val count = playInfo?.optInt("n", 0) ?: 0
-                val asked = playInfo?.optBoolean("played", false) ?: false
-                scope.launch {
-                    var late: String? = null
-                    var waited = 0
-                    while (waited < 2500 && late == null) {
-                        delay(150)
-                        waited += 150
-                        late = Facebook.MediaTap.best()
-                    }
-                    val arrived = late
-                    if (arrived != null) {
-                        play(arrived)
-                    } else {
-                        message = when {
-                            count <= 0 -> context.getString(R.string.fail_no_source)
-                            asked -> context.getString(R.string.fail_played_no_request)
-                            else -> context.getString(R.string.fail_play_refused)
+            // 2) ask for the reel page itself, in the page's own session
+            val id = Facebook.reelId(view.url.orEmpty())
+            if (id == null) {
+                startAndWait(view)
+                return@evaluateJavascript
+            }
+            view.evaluateJavascript(Facebook.fetchJs(id)) { fetchedRaw ->
+                val fetched = runCatching {
+                    org.json.JSONObject(Facebook.unquote(fetchedRaw))
+                }.getOrNull()
+                val step = fetched?.optString("step").orEmpty()
+                val fetchedArray = fetched?.optJSONArray("urls")
+                val urls = buildList {
+                    if (fetchedArray != null) {
+                        for (i in 0 until fetchedArray.length()) {
+                            val value = fetchedArray.optString(i)
+                            if (value.startsWith("http")) add(value)
                         }
+                    }
+                }
+                val picked = urls.firstOrNull { it.contains(".mp4", ignoreCase = true) }
+                    ?: urls.firstOrNull()
+                if (picked != null) {
+                    play(picked)
+                } else {
+                    message = if (step == "nothing_parseable") {
+                        context.getString(R.string.fail_nothing_parseable)
+                    } else {
+                        context.getString(R.string.fail_request_refused)
                     }
                 }
             }
@@ -540,7 +579,7 @@ private fun FacebookPage(
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.mediaPlaybackRequiresUserGesture = false
-                settings.userAgentString = Facebook.WEBVIEW_USER_AGENT
+                settings.userAgentString = Facebook.LITE_USER_AGENT
                 settings.loadsImagesAutomatically = true
                 settings.databaseEnabled = true
                 settings.useWideViewPort = true
