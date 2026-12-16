@@ -742,7 +742,6 @@ private fun FacebookPage(
     )
 }
 
-@Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun Bubble(
