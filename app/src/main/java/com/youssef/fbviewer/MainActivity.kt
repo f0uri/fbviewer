@@ -443,10 +443,11 @@ private fun Root() {
 
         overlayUrl?.let { stream ->
             Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-                com.youssef.player.PlayerScreenContent(
+                com.youssef.player.YouTubeStylePlayerScreen(
                     url = stream,
                     fallback = overlayFallback,
-                    title = overlayTitle
+                    title = overlayTitle,
+                    onBack = { closeOverlay() }
                 )
                 Text(
                     text = "إغلاق",
