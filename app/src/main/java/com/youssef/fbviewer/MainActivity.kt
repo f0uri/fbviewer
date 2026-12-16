@@ -415,6 +415,8 @@ private fun FacebookPage(
                 settings.loadWithOverviewMode = true
                 settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                 settings.javaScriptCanOpenWindowsAutomatically = true
+                settings.setSupportMultipleWindows(false)
+                settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
                 android.util.Log.i("fbviewer", "load $startUrl ua=${settings.userAgentString}")
                 CookieManager.getInstance().setAcceptCookie(true)
                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)

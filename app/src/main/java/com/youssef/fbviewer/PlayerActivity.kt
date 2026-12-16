@@ -31,6 +31,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -74,7 +75,13 @@ class PlayerActivity : ComponentActivity() {
                 var retried by remember { mutableStateOf(false) }
                 var noteVisible by remember { mutableStateOf(firstPlay) }
                 val player = remember {
-                    ExoPlayer.Builder(context).build().apply {
+                    val http = DefaultHttpDataSource.Factory()
+                        .setUserAgent(Facebook.USER_AGENT)
+                        .setDefaultRequestProperties(mapOf("Referer" to Facebook.REFERER))
+                        .setConnectTimeoutMs(20_000)
+                        .setReadTimeoutMs(20_000)
+                        .setAllowCrossProtocolRedirects(true)
+                    ExoPlayer.Builder(context, http).build().apply {
                         setMediaItem(MediaItem.fromUri(preferred))
                         prepare()
                         playWhenReady = true

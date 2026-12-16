@@ -13,12 +13,16 @@ object Facebook {
     const val REELS_URL = "https://www.facebook.com/reels/"
 
     /**
-     * A plain mobile Chrome user agent, without the "; wv" marker WebView puts in. Facebook serves
-     * its normal mobile pages to this, which is all we need: a browser page, not a scraper.
+     * The user agent the reference app uses everywhere: the page fetch, media playback and the
+     * WebView itself. It reads as the Facebook app on Android rather than a browser, which is why
+     * the pages it gets are the app's own pages and not the browser shell that came back blank.
      */
     const val USER_AGENT =
-        "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) " +
-            "Chrome/120.0.0.0 Mobile Safari/537.36"
+        "Mozilla/5.0 (Linux; Android 10; wv) AppleWebKit/537.36 (KHTML, like Gecko) " +
+            "Version/4.0 Chrome/88.0.4324.93 Mobile Safari/537.36 " +
+            "[FBAN/EMA;FBLC/ar_AR;FB_WAB/368.0.0.5.95]"
+
+    const val REFERER = "https://www.facebook.com/"
 
     /**
      * Ask the page for the video in front of him: the largest one on screen, by its current source.
@@ -70,6 +74,60 @@ object Facebook {
         }
         return out.toString()
     }
+
+    /**
+     * The keys a Facebook page carries its stream under, in the order the reference app tries
+     * them, and the same unescaping it applies to each value.
+     */
+    private val STREAM_KEYS = listOf(
+        "browser_native_sd_url", "browser_native_hd_url", "playable_url",
+        "playable_url_quality_hd", "playable_url_sd", "playable_url_dash",
+        "sd_src_no_ratelimit", "hd_src_no_ratelimit", "sd_src", "hd_src",
+        "hls_playlist_url", "video_hls_playlist_url", "playlist_url", "manifest_url"
+    )
+
+    fun unescape(value: String): String = value
+        .replace("\\/", "/")
+        .replace("\\u0025", "%")
+        .replace("\\u003D", "=")
+        .replace("\\u0026", "&")
+        .replace("\\u003F", "?")
+        .replace("&amp;amp;amp;", "&")
+
+    /** Every stream address the page carries, in the contract's order, without duplicates. */
+    fun parseStreams(html: String): List<String> {
+        val text = unescape(html)
+        val found = LinkedHashSet<String>()
+        for (key in STREAM_KEYS) {
+            val pattern = Regex("\"" + Regex.escape(key) + "\"\\s*:\\s*\"([^\"]+)\"")
+            for (match in pattern.findAll(text)) {
+                val value = unescape(match.groupValues[1])
+                if (value.startsWith("http")) found.add(value)
+            }
+        }
+        if (found.isEmpty()) {
+            for (match in Regex("https?://[^\"'\\\\\\s<>]+").findAll(text)) {
+                val value = unescape(match.value)
+                if (value.contains(".mp4") || value.contains(".m3u8") || value.contains(".mpd") ||
+                    value.contains("fbcdn.net/o1/v/") || value.contains("fbsbx.com/o1/v/")
+                ) {
+                    found.add(value)
+                }
+            }
+        }
+        return found.toList()
+    }
+
+    /** A reel, by the shapes its address takes. */
+    fun isReel(url: String): Boolean {
+        val lower = url.lowercase()
+        return lower.contains("/reel/") || lower.contains("/share/r/") || lower.contains("fb.watch/r")
+    }
+
+    /** The player page Facebook serves for one video, with no chrome around it. */
+    fun embedUrl(url: String): String =
+        "https://www.facebook.com/plugins/video.php?href=" + java.net.URLEncoder.encode(url, "UTF-8") +
+            "&show_text=false&autoplay=1&mute=1"
 
     /**
      * The carrier-friendly twin of an fbcdn stream: the host's leading "video" becomes
