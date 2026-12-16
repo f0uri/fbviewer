@@ -85,6 +85,9 @@ private fun Root() {
     var tab by remember { mutableStateOf(Tab.HOME) }
     var message by remember { mutableStateOf<String?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
+    var ready by remember { mutableStateOf(false) }
+    var autoOpen by remember { mutableStateOf(prefsAutoOpen(context)) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var recent by remember { mutableStateOf(Recent.all(context)) }
     val web = remember { mutableStateOf<WebView?>(null) }
     val pendingUrl = remember { mutableStateOf<String?>(null) }
@@ -123,22 +126,29 @@ private fun Root() {
             message = context.getString(R.string.no_video)
             return
         }
-        view.evaluateJavascript(Facebook.PROBE_JS) { raw ->
-            val payload = Facebook.unquote(raw)
-            val seen = runCatching { org.json.JSONObject(payload) }.getOrNull()
-            val count = seen?.optInt("n", -1) ?: -1
-            val kind = seen?.optString("kind").orEmpty()
-            val fromPage = seen?.optString("src").orEmpty()
-            val chosen = if (fromPage.startsWith("http")) fromPage else ""
-            if (chosen.isBlank()) {
-                message = when {
-                    count <= 0 -> context.getString(R.string.fail_no_network_or_dom)
-                    kind == "blob" -> context.getString(R.string.fail_blob_only, count)
-                    else -> context.getString(R.string.fail_odd_source, count, kind)
+        view.evaluateJavascript(Facebook.PLAY_JS) { raw ->
+            val info = runCatching { org.json.JSONObject(Facebook.unquote(raw)) }.getOrNull()
+            val count = info?.optInt("n", 0) ?: 0
+            val asked = info?.optBoolean("played", false) ?: false
+            scope.launch {
+                var found: String? = null
+                var waited = 0
+                while (waited < 2500 && found == null) {
+                    delay(150)
+                    waited += 150
+                    found = Facebook.MediaTap.best()
                 }
-                return@evaluateJavascript
+                val chosen = found
+                if (chosen != null) {
+                    play(chosen)
+                } else {
+                    message = when {
+                        count <= 0 -> context.getString(R.string.fail_no_video)
+                        asked -> context.getString(R.string.fail_played_no_request)
+                        else -> context.getString(R.string.fail_play_refused)
+                    }
+                }
             }
-            play(chosen)
         }
     }
 
@@ -150,6 +160,19 @@ private fun Root() {
             view.goBack()
         } else {
             started = false
+        }
+    }
+
+    LaunchedEffect(tab) {
+        var lastAuto = ""
+        while (true) {
+            val candidate = Facebook.MediaTap.best()
+            ready = candidate != null
+            if (autoOpen && candidate != null && candidate != lastAuto) {
+                lastAuto = candidate
+                if (tab != Tab.RECENT) play(candidate)
+            }
+            delay(900)
         }
     }
 
@@ -189,6 +212,8 @@ private fun Root() {
         if (tab == Tab.RECENT) {
             RecentScreen(
                 items = recent,
+                autoOpen = autoOpen,
+                onAutoOpen = { value -> autoOpen = value; saveAutoOpen(context, value) },
                 onPlay = { item ->
                     val intent = Intent(context, PlayerActivity::class.java)
                         .putExtra(PlayerActivity.EXTRA_URL, Facebook.dataSaving(item.url) ?: item.url)
@@ -273,6 +298,7 @@ private fun Root() {
                     .align(Alignment.BottomStart)
                     .navigationBarsPadding()
                     .padding(start = 20.dp, bottom = 96.dp),
+                ready = ready,
                 onClick = { handOff() }
             )
         }
@@ -530,7 +556,7 @@ private fun FacebookPage(
 }
 
 @Composable
-private fun Bubble(modifier: Modifier, onClick: () -> Unit) {
+private fun Bubble(modifier: Modifier, ready: Boolean, onClick: () -> Unit) {
     Box(
         modifier = modifier
             .size(56.dp)
@@ -546,6 +572,16 @@ private fun Bubble(modifier: Modifier, onClick: () -> Unit) {
             tint = Color.White,
             modifier = Modifier.size(28.dp)
         )
+        if (ready) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 7.dp, end = 7.dp)
+                    .size(11.dp)
+                    .clip(CircleShape)
+                    .background(Color.White)
+            )
+        }
     }
 }
 
@@ -598,6 +634,8 @@ private fun BottomBar(current: Tab, onSelect: (Tab) -> Unit, modifier: Modifier)
 @Composable
 private fun RecentScreen(
     items: List<Watched>,
+    autoOpen: Boolean,
+    onAutoOpen: (Boolean) -> Unit,
     onPlay: (Watched) -> Unit,
     onSignOut: () -> Unit
 ) {
@@ -683,6 +721,34 @@ private fun RecentScreen(
                 }
             }
         }
+        Spacer(Modifier.height(22.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .clickable { onAutoOpen(!autoOpen) }
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = context.getString(R.string.auto_open),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = context.getString(R.string.auto_open_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                )
+            }
+            androidx.compose.material3.Switch(
+                checked = autoOpen,
+                onCheckedChange = { onAutoOpen(it) }
+            )
+        }
         Spacer(Modifier.height(24.dp))
         Text(
             text = context.getString(R.string.sign_out),
@@ -707,6 +773,15 @@ private fun RecentScreen(
 
 @Composable
 private fun stringRes(id: Int): String = LocalContext.current.getString(id)
+
+private fun prefsAutoOpen(context: android.content.Context): Boolean =
+    context.getSharedPreferences("player", android.content.Context.MODE_PRIVATE)
+        .getBoolean("auto_open", false)
+
+private fun saveAutoOpen(context: android.content.Context, value: Boolean) {
+    context.getSharedPreferences("player", android.content.Context.MODE_PRIVATE)
+        .edit().putBoolean("auto_open", value).apply()
+}
 
 private fun hasFacebookCookie(): Boolean {
     val cookie = CookieManager.getInstance().getCookie("https://m.facebook.com")

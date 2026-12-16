@@ -59,6 +59,54 @@ object Facebook {
         url.startsWith("http://", true) || url.startsWith("https://", true)
 
     /**
+     * A tap that finds nothing yet: start the largest video on the page so the page itself asks for
+     * its media, and answer with what happened. Muted, because a blocked autoplay would otherwise
+     * be refused outright.
+     */
+    val PLAY_JS: String = """
+        (function(){
+          var found = [];
+          function walk(root, depth){
+            if (!root || depth > 3) { return; }
+            try {
+              var vids = root.querySelectorAll('video');
+              for (var i = 0; i < vids.length; i++) { found.push(vids[i]); }
+            } catch (e) {}
+            try {
+              var ifr = root.querySelectorAll('iframe');
+              for (var j = 0; j < ifr.length; j++) {
+                try {
+                  var doc = ifr[j].contentDocument;
+                  if (doc) { walk(doc, depth + 1); }
+                } catch (e) {}
+              }
+            } catch (e) {}
+            try {
+              var all = root.querySelectorAll('*');
+              for (var k = 0; k < all.length; k++) {
+                if (all[k].shadowRoot) { walk(all[k].shadowRoot, depth + 1); }
+              }
+            } catch (e) {}
+          }
+          walk(document, 0);
+          if (found.length === 0) { return JSON.stringify({n: 0, played: false}); }
+          found.sort(function(a, b){
+            var A = a.getBoundingClientRect(), B = b.getBoundingClientRect();
+            return (B.width * B.height) - (A.width * A.height);
+          });
+          var best = found[0];
+          var played = false;
+          try {
+            best.muted = true;
+            var p = best.play();
+            if (p && p.catch) { p.catch(function(){}); }
+            played = true;
+          } catch (e) { played = false; }
+          return JSON.stringify({n: found.length, played: played});
+        })()
+    """.trimIndent()
+
+    /**
      * Ask the page for the video in front of him. It walks same-origin frames and shadow roots,
      * collects every <video>, picks the largest by area, and answers with what it saw, not only
      * with an address: a playing video whose source is a blob: has no address to hand over, and
