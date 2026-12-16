@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -24,9 +25,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -42,10 +47,15 @@ import androidx.media3.ui.PlayerView
  * Give it a URL and it plays it: ExoPlayer with the request headers the CDN expects, a retry on
  * the original address when the first one fails, ±10s, and playback speed.
  *
- * Dependencies (app/build.gradle.kts):
+ * Dependencies you actually need (app/build.gradle.kts), nothing more:
  *   implementation("androidx.media3:media3-exoplayer:1.5.1")
- *   implementation("androidx.media3:media3-datasource:1.5.1")
- *   implementation("androidx.media3:media3-ui:1.5.1")
+ *   implementation("androidx.media3:media3-datasource:1.5.1")   // DefaultHttpDataSource
+ *   implementation("androidx.media3:media3-ui:1.5.1")           // PlayerView
+ *   implementation("androidx.activity:activity-compose:1.9.3")  // ComponentActivity + setContent
+ *   implementation(platform("androidx.compose:compose-bom:2024.10.01"))
+ *   implementation("androidx.compose.material3:material3")
+ *   implementation("androidx.compose.ui:ui")
+ * Lifecycle is read from the activity itself, so lifecycle-runtime-compose is NOT required.
  *
  * Manifest:
  *   <activity android:name=".PlayerScreen"
@@ -141,6 +151,16 @@ fun PlayerScreenContent(url: String, fallback: String = "", title: String = "") 
             .setAllowCrossProtocolRedirects(true)
         val mediaSource = DefaultMediaSourceFactory(http)
         ExoPlayer.Builder(context, mediaSource).build().apply {
+            // Media playback: the player takes audio focus itself (pausing what was playing) and
+            // gives it back when it is done, and stops when headphones are unplugged.
+            setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .build(),
+                true
+            )
+            setHandleAudioBecomingNoisy(true)
             setMediaItem(MediaItem.fromUri(source))
             prepare()
             playWhenReady = true
@@ -154,8 +174,10 @@ fun PlayerScreenContent(url: String, fallback: String = "", title: String = "") 
                 if (!retried && other != source) {
                     retried = true
                     source = other
+                    val resumeAt = player.currentPosition.coerceAtLeast(0L)
                     player.setMediaItem(MediaItem.fromUri(other))
                     player.prepare()
+                    player.seekTo(resumeAt)
                     player.playWhenReady = true
                 } else {
                     Toast.makeText(context, "تعذّر تشغيل هذا الفيديو", Toast.LENGTH_LONG).show()
@@ -170,6 +192,21 @@ fun PlayerScreenContent(url: String, fallback: String = "", title: String = "") 
         }
     }
 
+    // Pause when the screen goes away, carry on when it comes back. Read from the activity
+    // itself, so no lifecycle-compose dependency is needed.
+    val activity = context as? ComponentActivity
+    DisposableEffect(activity) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> player.pause()
+                Lifecycle.Event.ON_RESUME -> player.play()
+                else -> Unit
+            }
+        }
+        activity?.lifecycle?.addObserver(observer)
+        onDispose { activity?.lifecycle?.removeObserver(observer) }
+    }
+
     var speed by remember { mutableStateOf(1f) }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
@@ -178,6 +215,7 @@ fun PlayerScreenContent(url: String, fallback: String = "", title: String = "") 
                 PlayerView(view).apply {
                     this.player = player
                     useController = true
+                    keepScreenOn = true
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                 }
             },
@@ -192,7 +230,8 @@ fun PlayerScreenContent(url: String, fallback: String = "", title: String = "") 
                 maxLines = 1,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(top = 20.dp, start = 16.dp, end = 16.dp)
+                    .statusBarsPadding()
+                    .padding(top = 12.dp, start = 16.dp, end = 16.dp)
             )
         }
 
