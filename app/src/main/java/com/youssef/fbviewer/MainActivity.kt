@@ -90,6 +90,7 @@ private fun Root() {
     var problem by remember { mutableStateOf<String?>(null) }
     var ready by remember { mutableStateOf(false) }
     var anchor by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    var inReels by remember { mutableStateOf(false) }
     var autoOpen by remember { mutableStateOf(prefsAutoOpen(context)) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var recent by remember { mutableStateOf(Recent.all(context)) }
@@ -176,7 +177,13 @@ private fun Root() {
                 lastAuto = candidate
                 if (tab != Tab.RECENT) play(candidate)
             }
-            if (tab != Tab.RECENT) {
+            val here = web.value?.url.orEmpty()
+            inReels = tab != Tab.RECENT && (here.contains("/reel", true) || here.contains("/reels", true))
+            if (!inReels) {
+                anchor = null
+                ready = false
+            }
+            if (inReels) {
                 web.value?.evaluateJavascript(Facebook.RECT_JS) { raw ->
                     val info = runCatching { org.json.JSONObject(Facebook.unquote(raw)) }.getOrNull()
                     val count = info?.optInt("n", 0) ?: 0
@@ -191,8 +198,6 @@ private fun Root() {
                         null
                     }
                 }
-            } else {
-                anchor = null
             }
             delay(700)
         }
@@ -314,7 +319,7 @@ private fun Root() {
             )
         }
 
-        if (tab != Tab.RECENT) {
+        if (tab != Tab.RECENT && inReels) {
             val density = androidx.compose.ui.platform.LocalDensity.current
             val statusBar = with(density) {
                 androidx.compose.foundation.layout.WindowInsets.statusBars
