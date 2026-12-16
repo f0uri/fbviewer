@@ -20,9 +20,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.calculateTopPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -50,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -321,12 +321,8 @@ private fun Root() {
 
         if (tab != Tab.RECENT && inReels) {
             val density = androidx.compose.ui.platform.LocalDensity.current
-            val statusBar = with(density) {
-                androidx.compose.foundation.layout.WindowInsets.statusBars
-                    .asPaddingValues()
-                    .calculateTopPadding()
-                    .toPx()
-            }
+            val statusBar = androidx.compose.foundation.layout.WindowInsets.statusBars
+                .getTop(density)
             val scale = web.value?.scale ?: 1f
             val spot = anchor
             val sizePx = with(density) { 56.dp.toPx() }
@@ -335,11 +331,10 @@ private fun Root() {
                 val cy = spot.top * scale + spot.height * scale / 2f + statusBar
                 Bubble(
                     modifier = Modifier
-                        .offset {
-                            androidx.compose.ui.unit.IntOffset(
-                                (cx - sizePx / 2f).toInt(),
-                                (cy - sizePx / 2f).toInt()
-                            )
+                        .align(Alignment.TopStart)
+                        .graphicsLayer {
+                            translationX = cx - sizePx / 2f
+                            translationY = cy - sizePx / 2f
                         },
                     ready = ready,
                     onClick = { handOff() }
