@@ -273,6 +273,54 @@ object Facebook {
         }
     }
 
+    /**
+     * The carrier-friendly twin of a photo: scontent-* becomes z-m-scontent-*, path and query
+     * untouched. Null when the URL is not one of those photo hosts.
+     */
+    fun dataSavingPhoto(url: String): String? {
+        val trimmed = url.trim()
+        val schemeEnd = trimmed.indexOf("://")
+        if (schemeEnd <= 0) return null
+        val scheme = trimmed.substring(0, schemeEnd)
+        if (!scheme.equals("https", ignoreCase = true) && !scheme.equals("http", ignoreCase = true)) {
+            return null
+        }
+        val afterScheme = trimmed.substring(schemeEnd + 3)
+        val pathStart = afterScheme.indexOfAny(charArrayOf('/', '?', '#'))
+        val authority = if (pathStart >= 0) afterScheme.substring(0, pathStart) else afterScheme
+        val rest = if (pathStart >= 0) afterScheme.substring(pathStart) else ""
+        if (authority.contains('@') || authority.contains(':')) return null
+        val host = authority.lowercase()
+        if (!host.endsWith("fbcdn.net")) return null
+        if (!host.startsWith("scontent")) return null
+        val tail = host.substring("scontent".length)
+        if (tail.isNotEmpty() && tail[0] != '.' && tail[0] != '-') return null
+        return "$scheme://z-m-scontent$tail$rest"
+    }
+
+    /**
+     * A stream the page itself asked for: an fbcdn or fbsbx video host, any path under /v/. The
+     * player only takes what it can play, so an .mp4 is preferred, but a candidate is remembered
+     * either way.
+     */
+    fun isStreamCandidate(url: String): Boolean {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return false
+        val host = trimmed.substringAfter("://", "").substringBefore('/').lowercase()
+        if (!host.endsWith("fbcdn.net") && !host.endsWith("fbsbx.com")) return false
+        if (!host.startsWith("video") && !host.startsWith("z-m-video")) return false
+        val path = trimmed.substringAfter("://", "").substringAfter('/', "")
+        return path.startsWith("v/") || path.contains("/v/") || path.contains(".mp4", ignoreCase = true)
+    }
+
+    /** True when this is the better of two candidates: an mp4 beats anything else. */
+    fun isBetterStream(candidate: String, current: String?): Boolean {
+        if (current == null) return true
+        val candidateMp4 = candidate.contains(".mp4", ignoreCase = true)
+        val currentMp4 = current.contains(".mp4", ignoreCase = true)
+        return candidateMp4 && !currentMp4
+    }
+
     /** True for a photo on one of the scontent hosts: the shape the swap can help with. */
     fun isPhotoCandidate(url: String): Boolean {
         val host = url.trim().substringAfter("://", "").substringBefore('/').lowercase()
