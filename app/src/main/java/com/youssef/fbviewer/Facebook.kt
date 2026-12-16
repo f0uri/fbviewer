@@ -59,6 +59,57 @@ object Facebook {
         url.startsWith("http://", true) || url.startsWith("https://", true)
 
     /**
+     * Where the video is on screen, in CSS pixels of the top document, frames folded in by their
+     * own offset. This is what puts the bubble on the play triangle instead of in a corner.
+     */
+    val RECT_JS: String = """
+        (function(){
+          var rects = [];
+          function walk(root, ox, oy, depth){
+            if (!root || depth > 3) { return; }
+            try {
+              var vids = root.querySelectorAll('video');
+              for (var i = 0; i < vids.length; i++) {
+                var r = vids[i].getBoundingClientRect();
+                if (r.width > 40 && r.height > 40) {
+                  rects.push({x: r.left + ox, y: r.top + oy, w: r.width, h: r.height});
+                }
+              }
+            } catch (e) {}
+            try {
+              var ifr = root.querySelectorAll('iframe');
+              for (var j = 0; j < ifr.length; j++) {
+                try {
+                  var doc = ifr[j].contentDocument;
+                  if (doc) {
+                    var fr = ifr[j].getBoundingClientRect();
+                    walk(doc, ox + fr.left, oy + fr.top, depth + 1);
+                  }
+                } catch (e) {}
+              }
+            } catch (e) {}
+            try {
+              var all = root.querySelectorAll('*');
+              for (var k = 0; k < all.length; k++) {
+                if (all[k].shadowRoot) { walk(all[k].shadowRoot, ox, oy, depth + 1); }
+              }
+            } catch (e) {}
+          }
+          walk(document, 0, 0, 0);
+          var vh = window.innerHeight, vw = window.innerWidth, best = null, area = 0;
+          for (var i = 0; i < rects.length; i++) {
+            var r = rects[i];
+            if (r.y > vh - 40 || r.y + r.h < 40) { continue; }
+            if (r.x > vw || r.x + r.w < 0) { continue; }
+            var a = r.w * r.h;
+            if (a > area) { area = a; best = r; }
+          }
+          if (!best) { return JSON.stringify({n: 0}); }
+          return JSON.stringify({n: rects.length, x: best.x, y: best.y, w: best.w, h: best.h});
+        })()
+    """.trimIndent()
+
+    /**
      * A tap that finds nothing yet: start the largest video on the page so the page itself asks for
      * its media, and answer with what happened. Muted, because a blocked autoplay would otherwise
      * be refused outright.

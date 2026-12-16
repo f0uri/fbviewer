@@ -20,7 +20,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.calculateTopPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -56,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** The three tabs. The first two are pages; the third is our own list. */
 private enum class Tab(val labelRes: Int, val icon: ImageVector) {
@@ -86,6 +89,7 @@ private fun Root() {
     var message by remember { mutableStateOf<String?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     var ready by remember { mutableStateOf(false) }
+    var anchor by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     var autoOpen by remember { mutableStateOf(prefsAutoOpen(context)) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var recent by remember { mutableStateOf(Recent.all(context)) }
@@ -172,7 +176,25 @@ private fun Root() {
                 lastAuto = candidate
                 if (tab != Tab.RECENT) play(candidate)
             }
-            delay(900)
+            if (tab != Tab.RECENT) {
+                web.value?.evaluateJavascript(Facebook.RECT_JS) { raw ->
+                    val info = runCatching { org.json.JSONObject(Facebook.unquote(raw)) }.getOrNull()
+                    val count = info?.optInt("n", 0) ?: 0
+                    anchor = if (count > 0) {
+                        androidx.compose.ui.geometry.Rect(
+                            info!!.optDouble("x", 0.0).toFloat(),
+                            info.optDouble("y", 0.0).toFloat(),
+                            info.optDouble("w", 0.0).toFloat(),
+                            info.optDouble("h", 0.0).toFloat()
+                        )
+                    } else {
+                        null
+                    }
+                }
+            } else {
+                anchor = null
+            }
+            delay(700)
         }
     }
 
@@ -293,14 +315,40 @@ private fun Root() {
         }
 
         if (tab != Tab.RECENT) {
-            Bubble(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .navigationBarsPadding()
-                    .padding(start = 20.dp, bottom = 96.dp),
-                ready = ready,
-                onClick = { handOff() }
-            )
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val statusBar = with(density) {
+                androidx.compose.foundation.layout.WindowInsets.statusBars
+                    .asPaddingValues()
+                    .calculateTopPadding()
+                    .toPx()
+            }
+            val scale = web.value?.scale ?: 1f
+            val spot = anchor
+            val sizePx = with(density) { 56.dp.toPx() }
+            if (spot != null && spot.width > 0f) {
+                val cx = spot.left * scale + spot.width * scale / 2f
+                val cy = spot.top * scale + spot.height * scale / 2f + statusBar
+                Bubble(
+                    modifier = Modifier
+                        .offset {
+                            androidx.compose.ui.unit.IntOffset(
+                                (cx - sizePx / 2f).toInt(),
+                                (cy - sizePx / 2f).toInt()
+                            )
+                        },
+                    ready = ready,
+                    onClick = { handOff() }
+                )
+            } else {
+                Bubble(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .navigationBarsPadding()
+                        .padding(start = 20.dp, bottom = 96.dp),
+                    ready = ready,
+                    onClick = { handOff() }
+                )
+            }
         }
 
         BottomBar(
